@@ -32,6 +32,7 @@ import {
 } from "./arcjet.js";
 import { commentaryRouter } from "./routes/commentary.js";
 import { initRedis } from "./redis/redis.js";
+import { warmupDatabase } from "./db/db.js";
 
 const PORT = Number(process.env.PORT || 8000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -174,6 +175,8 @@ if (isBenchmarkBypassEnabled()) {
         res.json({ ok: true, serverSentAt: Date.now() });
     });
 }
+
+await warmupDatabase(5);
 
 server.listen(PORT, HOST, async () => {
     const baseUrl = HOST === '0.0.0.0' ? `http://localhost:${PORT}` : `http://${HOST}:${PORT}`;

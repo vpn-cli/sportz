@@ -2,7 +2,7 @@ import { Router } from "express";
 import { eq, desc } from "drizzle-orm";
 import { matchIdParamSchema } from "../validation/matches.js";
 import { createCommentarySchema, listCommentaryQuerySchema } from "../validation/commentary.js";
-import { db } from "../db/db.js";
+import { db, withDbRetry, handleDbError } from "../db/db.js";
 import { commentary } from "../db/schema.js";
 import { ingestEvent } from "../ingestor/ingest-service.js";
 
@@ -28,17 +28,20 @@ commentaryRouter.get('/', async (req, res) => {
 
         const safeLimit = Math.min(limit, MAX_LIMIT);
 
-        const results = await db
-            .select()
-            .from(commentary)
-            .where(eq(commentary.matchId, matchId))
-            .orderBy(desc(commentary.createdAt))
-            .limit(safeLimit);
+        const results = await withDbRetry(
+            () =>
+                db
+                    .select()
+                    .from(commentary)
+                    .where(eq(commentary.matchId, matchId))
+                    .orderBy(desc(commentary.createdAt))
+                    .limit(safeLimit),
+            { isRead: true }
+        );
 
         res.status(200).json({ data: results });
     } catch (error) {
-        console.error('Failed to fetch commentary:', error);
-        res.status(500).json({ error: 'Failed to fetch commentary.' });
+        handleDbError(res, error, 'Failed to fetch commentary.');
     }
 });
 

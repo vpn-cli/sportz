@@ -7,7 +7,7 @@ import {
     MATCH_STATUS
 } from "../validation/matches.js";
 import { matches, commentary } from "../db/schema.js";
-import { db } from "../db/db.js";
+import { db, withDbRetry, handleDbError } from "../db/db.js";
 import { getMatchStatus, syncMatchStatus } from "../utils/match-status.js";
 import { desc, eq } from "drizzle-orm";
 import { generateMatchInsights } from "../services/aiAnalyst.js";
@@ -26,16 +26,19 @@ matchRouter.get('/', async (req, res) => {
     const limit = Math.min(parsed.data.limit ?? 50, MAX_LIMIT);
 
     try {
-        const data = await db
-            .select()
-            .from(matches)
-            .orderBy((desc(matches.createdAt)))
-            .limit(limit);
+        const data = await withDbRetry(
+            () =>
+                db
+                    .select()
+                    .from(matches)
+                    .orderBy(desc(matches.createdAt))
+                    .limit(limit),
+            { isRead: true }
+        );
 
         res.json({ data });
     } catch (e) {
-        console.error('Failed to list matches:', e);
-        res.status(500).json({ error: 'Failed to list matches.' });
+        handleDbError(res, e, 'Failed to list matches.');
     }
 });
 
@@ -150,28 +153,35 @@ matchRouter.get('/:id/ai-insights', async (req, res) => {
     const matchId = paramsParsed.data.id;
 
     try {
-        const [match] = await db
-            .select()
-            .from(matches)
-            .where(eq(matches.id, matchId))
-            .limit(1);
+        const [match] = await withDbRetry(
+            () =>
+                db
+                    .select()
+                    .from(matches)
+                    .where(eq(matches.id, matchId))
+                    .limit(1),
+            { isRead: true }
+        );
 
         if (!match) {
             return res.status(404).json({ error: 'Match not found' });
         }
 
-        const commentaryList = await db
-            .select()
-            .from(commentary)
-            .where(eq(commentary.matchId, matchId))
-            .orderBy(desc(commentary.createdAt))
-            .limit(20);
+        const commentaryList = await withDbRetry(
+            () =>
+                db
+                    .select()
+                    .from(commentary)
+                    .where(eq(commentary.matchId, matchId))
+                    .orderBy(desc(commentary.createdAt))
+                    .limit(20),
+            { isRead: true }
+        );
 
         const insights = await generateMatchInsights(match, commentaryList);
 
         res.json({ data: insights });
     } catch (err) {
-        console.error('Failed to generate AI insights:', err);
-        res.status(500).json({ error: 'Failed to generate AI insights' });
+        handleDbError(res, err, 'Failed to generate AI insights');
     }
 });
