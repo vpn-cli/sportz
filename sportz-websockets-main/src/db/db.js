@@ -152,14 +152,15 @@ export function handleDbError(res, err, defaultMessage = 'Internal server error'
 
 /**
  * Warms up the pool at server boot by acquiring and releasing a few connections.
- * This primes TCP handshakes and keeps warm connections ready for initial traffic bursts.
+ * Enforces a strict timeout (default 5s). If the database is cold, down, or times out,
+ * logs a loud warning and returns gracefully so startup is NEVER blocked.
  */
-export async function warmupDatabase(connectionCount = 5, poolInstance = pool) {
+export async function warmupDatabase(connectionCount = 5, poolInstance = pool, timeoutMs = 5000) {
   const count = Math.min(Math.max(1, connectionCount), 20);
-  console.log(`🔥 [Database] Warming up connection pool (${count} connections)...`);
+  console.log(`🔥 [Database] Warming up connection pool (${count} connections, timeout=${timeoutMs}ms)...`);
   const clients = [];
 
-  try {
+  const warmupPromise = (async () => {
     for (let i = 0; i < count; i++) {
       clients.push(poolInstance.connect());
     }
@@ -169,15 +170,32 @@ export async function warmupDatabase(connectionCount = 5, poolInstance = pool) {
     for (const client of acquiredClients) {
       client.release();
     }
-    console.log(`✅ [Database] Pool warmed successfully with ${acquiredClients.length} active connections.`);
-    return { success: true, count: acquiredClients.length };
+    return acquiredClients.length;
+  })();
+
+  const timeoutPromise = new Promise((_, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Pool warm-up timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+
+  try {
+    const warmedCount = await Promise.race([warmupPromise, timeoutPromise]);
+    console.log(`✅ [Database] Pool warmed successfully with ${warmedCount} active connections.`);
+    return { success: true, count: warmedCount };
   } catch (err) {
-    console.warn(`⚠️ [Database] Pool warm-up encountered an error (continuing startup):`, err.message);
+    console.warn(
+      `🚨 [Database] Pool warm-up failed or timed out (${err.message}). Starting server anyway (fail-open startup).`
+    );
     for (const clientPromise of clients) {
-      try {
-        const client = await clientPromise;
-        client.release();
-      } catch {}
+      Promise.resolve(clientPromise)
+        .then((client) => {
+          try {
+            client.release();
+          } catch {}
+        })
+        .catch(() => {});
     }
     return { success: false, error: err.message };
   }

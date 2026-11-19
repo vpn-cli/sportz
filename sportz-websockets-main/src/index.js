@@ -176,7 +176,11 @@ if (isBenchmarkBypassEnabled()) {
     });
 }
 
-await warmupDatabase(5);
+try {
+    await warmupDatabase(5, pool, 5000);
+} catch (warmupErr) {
+    console.warn(`🚨 [Database] Unexpected warmupDatabase rejection (continuing boot):`, warmupErr?.message || warmupErr);
+}
 
 server.listen(PORT, HOST, async () => {
     const baseUrl = HOST === '0.0.0.0' ? `http://localhost:${PORT}` : `http://${HOST}:${PORT}`;

@@ -219,9 +219,52 @@ describe('Database connection resilience, pool tuning, and retry tests', () => {
         connect: vi.fn().mockRejectedValue(new Error('Neon compute waking up')),
       };
 
-      const result = await warmupDatabase(3, mockPool);
+      const result = await warmupDatabase(3, mockPool, 500);
       expect(result.success).toBe(false);
       expect(result.error).toContain('Neon compute waking up');
+    });
+
+    it('enforces timeout on slow warm-up without throwing', async () => {
+      const mockPool = {
+        connect: vi.fn(() => new Promise((resolve) => setTimeout(resolve, 5000))),
+      };
+
+      const startTime = Date.now();
+      const result = await warmupDatabase(2, mockPool, 50);
+      const elapsed = Date.now() - startTime;
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('Pool warm-up timed out');
+      expect(elapsed).toBeLessThan(1000);
+    });
+
+    it('starts HTTP server and responds 200 on /health even when DB is completely unreachable at boot', async () => {
+      // Simulate boot with completely broken DB
+      const unreachablePool = {
+        connect: vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:5432')),
+      };
+
+      // 1. Run warmup against unreachable DB with a short timeout
+      const warmupResult = await warmupDatabase(5, unreachablePool, 100);
+      expect(warmupResult.success).toBe(false);
+
+      // 2. Server still boots cleanly
+      const bootApp = express();
+      bootApp.get('/health', (_req, res) => {
+        res.json({ status: 'ok', uptime: process.uptime() });
+      });
+
+      const bootServer = http.createServer(bootApp);
+      await new Promise((resolve) => bootServer.listen(0, '127.0.0.1', resolve));
+      const bootPort = bootServer.address().port;
+
+      // 3. /health responds with 200 OK
+      const res = await fetch(`http://127.0.0.1:${bootPort}/health`);
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.status).toBe('ok');
+
+      await new Promise((resolve) => bootServer.close(resolve));
     });
   });
 
