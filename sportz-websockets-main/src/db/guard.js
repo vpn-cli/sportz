@@ -125,3 +125,47 @@ export function configureBenchmarkDatabase(env = process.env) {
     env,
   });
 }
+
+/**
+ * Strict database safety guard for migrations.
+ * - Allows ONLY localhost / 127.0.0.1 by default.
+ * - Refuses ANY non-local database host unless --allow-remote flag or allowRemote=true is explicitly provided.
+ */
+export function assertSafeMigrationDatabaseUrl(
+  dbUrl = process.env.DATABASE_URL,
+  {
+    allowRemote = false,
+    argv = process.argv,
+    env = process.env,
+  } = {}
+) {
+  if (!dbUrl || typeof dbUrl !== 'string') {
+    throw new Error('🚨 [MIGRATION GUARD REFUSAL] DATABASE_URL is missing; refusing to run migrations.');
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(dbUrl);
+  } catch {
+    throw new Error('🚨 [MIGRATION GUARD REFUSAL] Invalid DATABASE_URL format; refusing to run migrations.');
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const hasAllowRemote =
+    allowRemote ||
+    (Array.isArray(argv) && argv.includes('--allow-remote')) ||
+    env.ALLOW_REMOTE_MIGRATION === 'true';
+
+  if (!isAllowedLocalHost(hostname)) {
+    if (!hasAllowRemote) {
+      throw new Error(
+        `🚨 [MIGRATION GUARD REFUSAL] Refusing to run migrations against non-local database host: "${parsed.hostname}". ` +
+        `Only localhost or 127.0.0.1 is allowed by default. ` +
+        `Pass --allow-remote to explicitly run migrations against a remote database.`
+      );
+    }
+    return { safe: true, hostname, host: parsed.host, isRemote: true };
+  }
+
+  return { safe: true, hostname, host: parsed.host, isRemote: false };
+}
