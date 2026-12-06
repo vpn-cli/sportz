@@ -40,6 +40,8 @@ export interface CommentaryResponse {
 export interface WSMessageCommentary {
   type: 'commentary';
   data: Commentary;
+  isReplay?: boolean;
+  speed?: string;
 }
 
 export interface WSMessageScore {
@@ -110,13 +112,15 @@ export interface WSMessageClientReplayStarted {
   type: 'client_replay_started';
   matchId: string | number;
   speed: string;
-  count: number;
+  totalEvents?: number;
+  count?: number;
 }
 
 export interface WSMessageClientReplayCompleted {
   type: 'client_replay_completed';
   matchId: string | number;
-  replayedCount: number;
+  totalEvents?: number;
+  replayedCount?: number;
 }
 
 export interface AiInsights {

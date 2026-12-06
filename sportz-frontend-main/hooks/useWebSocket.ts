@@ -91,15 +91,18 @@ export const useWebSocket = (
           reconnectTimeout.current = null;
         }
 
-        // Re-subscribe to any active matches with lastSeen sequence
+        // Re-subscribe to any active matches with lastSeen sequence (only when > 0)
         if (subscribedMatchIdsRef.current.size > 0) {
           subscribedMatchIdsRef.current.forEach((matchId) => {
-            const lastSeq = lastSeenSeqByMatch.current.get(matchId) || 0;
-            socket.send(JSON.stringify({
+            const lastSeq = lastSeenSeqByMatch.current.get(matchId);
+            const payload: { type: 'subscribe'; matchId: number; lastSeq?: number } = {
               type: 'subscribe',
               matchId: Number(matchId),
-              lastSeq,
-            }));
+            };
+            if (lastSeq && lastSeq > 0) {
+              payload.lastSeq = lastSeq;
+            }
+            socket.send(JSON.stringify(payload));
           });
         }
         console.log('[WebSocket] Connected successfully');
@@ -110,8 +113,13 @@ export const useWebSocket = (
         try {
           const data = JSON.parse(event.data);
 
-          // Track seen sequences per match: drop true duplicates, detect gaps, but NEVER drop missed events due to out-of-order live events
-          if (data?.type === 'commentary' && data?.data) {
+          // Track seen sequences per match: drop true duplicates, detect gaps, but allow explicit client_replay frames
+          const isClientReplay = Boolean(data?.isReplay && data?.speed);
+          if (data?.type === 'client_replay_started' && data?.matchId != null) {
+            const replayMatchId = String(data.matchId);
+            seenSeqsByMatch.current.delete(replayMatchId);
+            lastSeenSeqByMatch.current.delete(replayMatchId);
+          } else if (data?.type === 'commentary' && data?.data && !isClientReplay) {
             const matchId = String(data.data.matchId || data.matchId);
             const seq = Number(data.data.sequence ?? data.data.seq);
             if (matchId && Number.isInteger(seq) && seq > 0) {
@@ -223,14 +231,22 @@ export const useWebSocket = (
   const subscribeMatch = useCallback((matchId: string | number) => {
     const normalized = normalizeId(matchId);
     subscribedMatchIdsRef.current.add(normalized);
-    const lastSeq = lastSeenSeqByMatch.current.get(normalized) || 0;
-    sendMessage({ type: 'subscribe', matchId: Number(matchId), lastSeq });
+    const lastSeq = lastSeenSeqByMatch.current.get(normalized);
+    const payload: { type: 'subscribe'; matchId: number; lastSeq?: number } = {
+      type: 'subscribe',
+      matchId: Number(matchId),
+    };
+    if (lastSeq && lastSeq > 0) {
+      payload.lastSeq = lastSeq;
+    }
+    sendMessage(payload);
   }, [sendMessage]);
 
   const unsubscribeMatch = useCallback((matchId: string | number) => {
     const normalized = normalizeId(matchId);
     subscribedMatchIdsRef.current.delete(normalized);
     lastSeenSeqByMatch.current.delete(normalized);
+    seenSeqsByMatch.current.delete(normalized);
     sendMessage({ type: 'unsubscribe', matchId: Number(matchId) });
   }, [sendMessage]);
 

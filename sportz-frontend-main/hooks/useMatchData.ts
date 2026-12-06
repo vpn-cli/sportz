@@ -87,7 +87,12 @@ export const useMatchData = (): UseMatchData => {
           ...msg.data,
           createdAt: msg.data.createdAt ?? new Date().toISOString(),
         };
-        setCommentary((prev) => [normalized, ...prev]);
+        setCommentary((prev) => {
+          if (!msg.isReplay && prev.some((item) => item.id === normalized.id)) {
+            return prev;
+          }
+          return [normalized, ...prev];
+        });
         break;
       }
       case "reaction_snapshot": {
@@ -123,18 +128,23 @@ export const useMatchData = (): UseMatchData => {
           setWsError(`${msg.code}: ${msg.message}`);
         }
         break;
-      case "client_replay_started":
+      case "client_replay_started": {
+        const total = msg.totalEvents ?? msg.count ?? 0;
+        setCommentary([]);
         setReplayNotice({
           type: "info",
-          message: `▶ Replaying match at ${msg.speed || "1x"} speed (${msg.count} events)...`,
+          message: `▶ Replaying match at ${msg.speed || "1x"} speed (${total} events)...`,
         });
         break;
-      case "client_replay_completed":
+      }
+      case "client_replay_completed": {
+        const total = msg.totalEvents ?? msg.replayedCount ?? 0;
         setReplayNotice({
           type: "info",
-          message: `✅ Match replay finished (${msg.replayedCount} events replayed).`,
+          message: `✅ Match replay finished (${total} events replayed).`,
         });
         break;
+      }
       case "subscribed":
       case "unsubscribed":
       case "subscribed_all":
@@ -206,15 +216,15 @@ export const useMatchData = (): UseMatchData => {
 
       nextMatches.forEach((match) => {
         const matchId = String(match.id);
-        if (subscribedMatchIdsRef.current.has(matchId) && match.status.toLowerCase() === "finished") {
+        // Keep the active match panel open if the user is viewing a finished match recap/replay;
+        // only clean up background subscriptions for finished matches not currently viewed.
+        if (
+          subscribedMatchIdsRef.current.has(matchId) &&
+          match.status.toLowerCase() === "finished" &&
+          latestMatchIdRef.current != match.id
+        ) {
           subscribedMatchIdsRef.current.delete(matchId);
           unsubscribeMatch(match.id);
-          if (latestMatchIdRef.current == match.id) {
-            setActiveMatchId(null);
-            latestMatchIdRef.current = null;
-            setCommentary([]);
-            setIsCommentaryLoading(false);
-          }
         }
       });
     } catch (err) {

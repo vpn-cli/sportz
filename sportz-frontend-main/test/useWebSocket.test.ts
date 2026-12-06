@@ -162,5 +162,50 @@ describe('useWebSocket message deduplication logic', () => {
         // Confirms raw developer code is never exposed in the user-facing alert
         expect(replayNotice!.message).not.toContain('replay_concurrency_limit');
     });
+
+    it('omits lastSeq on initial subscribe and only sends lastSeq when > 0 on reconnect', () => {
+        function buildSubscribePayload(matchId: number, lastSeq?: number) {
+            const payload: { type: 'subscribe'; matchId: number; lastSeq?: number } = {
+                type: 'subscribe',
+                matchId,
+            };
+            if (lastSeq && lastSeq > 0) {
+                payload.lastSeq = lastSeq;
+            }
+            return payload;
+        }
+
+        expect(buildSubscribePayload(265, undefined)).toEqual({ type: 'subscribe', matchId: 265 });
+        expect(buildSubscribePayload(265, 0)).toEqual({ type: 'subscribe', matchId: 265 });
+        expect(buildSubscribePayload(265, 4)).toEqual({ type: 'subscribe', matchId: 265, lastSeq: 4 });
+    });
+
+    it('allows explicit client_replay frames through even after sequences were seen', () => {
+        const seen = new Set<number>([1, 2]);
+        const delivered: number[] = [];
+
+        function handleIncoming(msg: { type: string; isReplay?: boolean; speed?: string; data?: { sequence: number } }) {
+            const isClientReplay = Boolean(msg.isReplay && msg.speed);
+            if (msg.type === 'client_replay_started') {
+                seen.clear();
+                return;
+            }
+            if (msg.type === 'commentary' && msg.data && !isClientReplay) {
+                if (seen.has(msg.data.sequence)) return;
+                seen.add(msg.data.sequence);
+            }
+            if (msg.type === 'commentary' && msg.data) {
+                delivered.push(msg.data.sequence);
+            }
+        }
+
+        handleIncoming({ type: 'commentary', data: { sequence: 1 } }); // dropped live duplicate
+        expect(delivered).toEqual([]);
+
+        handleIncoming({ type: 'client_replay_started' });
+        handleIncoming({ type: 'commentary', isReplay: true, speed: '10x', data: { sequence: 1 } });
+        handleIncoming({ type: 'commentary', isReplay: true, speed: '10x', data: { sequence: 2 } });
+        expect(delivered).toEqual([1, 2]);
+    });
 });
 
