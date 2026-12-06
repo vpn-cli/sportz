@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Match } from '../types';
 import { updateMatchScore, postCommentary } from '../services/api';
 
@@ -18,11 +18,25 @@ export const EventSimulatorModal: React.FC<EventSimulatorModalProps> = ({
   onMatchSelect,
 }) => {
   const [activeId, setActiveId] = useState<string | number>(
-    selectedMatchId || (matches[0]?.id ?? '')
+    selectedMatchId || matches.find((m) => m.status.toLowerCase() === 'live')?.id || (matches[0]?.id ?? '')
   );
   const [customMessage, setCustomMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (selectedMatchId) {
+      setActiveId(selectedMatchId);
+      return;
+    }
+    setActiveId((prev) => {
+      if (prev && matches.some((m) => String(m.id) === String(prev))) {
+        return prev;
+      }
+      return matches.find((m) => m.status.toLowerCase() === 'live')?.id || (matches[0]?.id ?? '');
+    });
+  }, [isOpen, selectedMatchId, matches]);
 
   if (!isOpen) return null;
 
@@ -43,8 +57,10 @@ export const EventSimulatorModal: React.FC<EventSimulatorModalProps> = ({
       const nextAway = team === 'away' ? currentMatch.awayScore + points : currentMatch.awayScore;
       const teamName = team === 'home' ? currentMatch.homeTeam : currentMatch.awayTeam;
 
-      // 1. Update match score in DB and broadcast via WebSockets
-      await updateMatchScore(currentMatch.id, nextHome, nextAway);
+      // 1. Update match score in DB and broadcast via WebSockets (only if match is not finished)
+      if (currentMatch.status.toLowerCase() !== 'finished') {
+        await updateMatchScore(currentMatch.id, nextHome, nextAway);
+      }
 
       // 2. Post commentary entry
       await postCommentary(currentMatch.id, {

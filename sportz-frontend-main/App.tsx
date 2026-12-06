@@ -104,7 +104,7 @@ const App: React.FC = () => {
             actor: `${actingTeam} Playmaker`,
           });
 
-          if (event.isScore) {
+          if (event.isScore && targetMatch.status.toLowerCase() !== 'finished') {
             const nextHome = isHomeTeamAction ? targetMatch.homeScore + 1 : targetMatch.homeScore;
             const nextAway = !isHomeTeamAction ? targetMatch.awayScore + 1 : targetMatch.awayScore;
             await updateMatchScore(targetMatch.id, nextHome, nextAway);
@@ -117,14 +117,16 @@ const App: React.FC = () => {
             { type: 'single', message: `Quick single pushed into the gap on the onside by ${actingTeam}.`, runs: 1 },
           ];
           const event = events[Math.floor(Math.random() * events.length)];
+          const min = Math.floor(Math.random() * 50) + 1;
           await postCommentary(targetMatch.id, {
             message: event.message,
             eventType: event.type,
             team: actingTeam,
+            minute: min,
             actor: `${actingTeam} Batter`,
           });
 
-          if (event.runs > 0) {
+          if (event.runs > 0 && targetMatch.status.toLowerCase() !== 'finished') {
             const nextHome = isHomeTeamAction ? targetMatch.homeScore + event.runs : targetMatch.homeScore;
             const nextAway = !isHomeTeamAction ? targetMatch.awayScore + event.runs : targetMatch.awayScore;
             await updateMatchScore(targetMatch.id, nextHome, nextAway);
@@ -137,16 +139,20 @@ const App: React.FC = () => {
             { type: 'foul', message: `Shooting foul drawn on the drive by ${actingTeam}.`, pts: 1 },
           ];
           const event = events[Math.floor(Math.random() * events.length)];
+          const min = Math.floor(Math.random() * 48) + 1;
           await postCommentary(targetMatch.id, {
             message: event.message,
             eventType: event.type,
             team: actingTeam,
+            minute: min,
             actor: `${actingTeam} Guard`,
           });
 
-          const nextHome = isHomeTeamAction ? targetMatch.homeScore + event.pts : targetMatch.homeScore;
-          const nextAway = !isHomeTeamAction ? targetMatch.awayScore + event.pts : targetMatch.awayScore;
-          await updateMatchScore(targetMatch.id, nextHome, nextAway);
+          if (targetMatch.status.toLowerCase() !== 'finished') {
+            const nextHome = isHomeTeamAction ? targetMatch.homeScore + event.pts : targetMatch.homeScore;
+            const nextAway = !isHomeTeamAction ? targetMatch.awayScore + event.pts : targetMatch.awayScore;
+            await updateMatchScore(targetMatch.id, nextHome, nextAway);
+          }
         }
       } catch (err) {
         console.warn('[AutoSim] Event trigger error:', err);
@@ -258,7 +264,14 @@ const App: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Auto Sim Button */}
             <button
-              onClick={() => setIsAutoSim(!isAutoSim)}
+              onClick={() => {
+                const next = !isAutoSim;
+                setIsAutoSim(next);
+                if (next && !activeMatchId && matches.length > 0) {
+                  const firstLive = matches.find((m) => m.status.toLowerCase() === 'live') || matches[0];
+                  if (firstLive) watchMatch(firstLive.id);
+                }
+              }}
               title="Autonomously fire live match events every 6s"
               className={`
                 flex items-center gap-1.5 border-2 border-black rounded-xl font-black text-xs px-3.5 py-2 transition-all active:translate-y-0.5 shadow-hard-sm
