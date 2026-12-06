@@ -8,7 +8,7 @@ import {
 } from "../validation/matches.js";
 import { matches, commentary } from "../db/schema.js";
 import { db, withDbRetry, handleDbError } from "../db/db.js";
-import { getMatchStatus, syncMatchStatus } from "../utils/match-status.js";
+import { getMatchStatus } from "../utils/match-status.js";
 import { desc, eq } from "drizzle-orm";
 import { generateMatchInsights } from "../services/aiAnalyst.js";
 
@@ -104,13 +104,6 @@ matchRouter.patch('/:id/score', async (req, res) => {
         if (!existing) {
             return res.status(404).json({ error: 'Match not found' });
         }
-
-        await syncMatchStatus(existing, async (nextStatus) => {
-            await db
-                .update(matches)
-                .set({ status: nextStatus })
-                .where(eq(matches.id, matchId));
-        });
 
         if (existing.status === MATCH_STATUS.SCHEDULED) {
             await db.update(matches).set({ status: MATCH_STATUS.LIVE }).where(eq(matches.id, matchId));
