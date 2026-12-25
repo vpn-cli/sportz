@@ -13,6 +13,7 @@ import {
     isBenchmarkBypassEnabled,
 } from "../arcjet.js";
 import {
+    HIGHEST_MATCH_ID_MS,
     MAX_CONNECTIONS,
     MAX_CONNECTIONS_PER_ADDRESS,
     MAX_IGNORED_MESSAGES,
@@ -344,6 +345,24 @@ export function attachWebSocketServer(server, {
             ? new Set(knownMatchIds)
             : new Set();
 
+    let highestMatchId = null;
+
+    // Match numbers only go up, so this one number answers for all made-up numbers above it.
+    function askHighestMatchId() {
+        if (!highestMatchId || Date.now() - highestMatchId.askedAt > HIGHEST_MATCH_ID_MS) {
+            const answer = (async () => {
+                const { db } = await import("../db/db.js");
+                const { matches } = await import("../db/schema.js");
+                const { max } = await import("drizzle-orm");
+                const [row] = await db.select({ highest: max(matches.id) }).from(matches);
+                return row?.highest ?? 0;
+            })();
+            highestMatchId = { askedAt: Date.now(), answer };
+            answer.catch(() => { highestMatchId = null; });
+        }
+        return highestMatchId.answer;
+    }
+
     async function checkMatchExists(matchId) {
         if (knownMatchIds !== null && typeof matchExists !== 'function') {
             return knownMatchIdsSet.has(matchId);
@@ -372,6 +391,8 @@ export function attachWebSocketServer(server, {
             }
             try {
                 if (process.env.DATABASE_URL) {
+                    if (matchId > await askHighestMatchId()) return false;
+
                     checkMatchExistsQueryCount++;
                     const { db } = await import("../db/db.js");
                     const { matches } = await import("../db/schema.js");
@@ -403,6 +424,35 @@ export function attachWebSocketServer(server, {
 
         inFlightMatchLookups.set(matchId, lookupPromise);
         return await lookupPromise;
+    }
+
+    // Gives the reason when the client cannot watch this match, or null when it now does.
+    async function addSubscription(socket, matchId, lastSeq) {
+        if (!(await checkMatchExists(matchId))) {
+            return { code: 'match_not_found', message: `Match ${matchId} not found` };
+        }
+        if (!socket.subscriptions.has(matchId) && socket.subscriptions.size >= maxSubscriptionsPerSocket) {
+            return { message: 'Subscription limit reached' };
+        }
+        if (socket.readyState !== WebSocket.OPEN) return { message: 'Connection closed' };
+        socket.subscriptions.add(matchId);
+
+        // Live events wait in this list until the missed ones are sent.
+        if (lastSeq !== null) {
+            socket.replayingMatches = socket.replayingMatches || new Map();
+            if (!socket.replayingMatches.has(matchId)) {
+                socket.replayingMatches.set(matchId, []);
+            }
+        }
+
+        await subscribe(matchId, socket);
+        return null;
+    }
+
+    // A reaction can arrive while the match of its subscribe message is still looked up: wait for that.
+    async function isWatching(socket, matchId) {
+        await socket.newSubscriptions.get(matchId);
+        return socket.subscriptions.has(matchId);
     }
 
     async function subscribe(matchId, socket) {
@@ -649,34 +699,17 @@ export function attachWebSocketServer(server, {
                 return;
             }
 
-            const exists = await checkMatchExists(matchId);
-            if (!exists) {
-                sendJson(socket, {
-                    type: 'error',
-                    code: 'match_not_found',
-                    message: `Match ${matchId} not found`
-                });
-                return;
-            }
-
-            if (!socket.subscriptions.has(matchId) && socket.subscriptions.size >= maxSubscriptionsPerSocket) {
-                sendJson(socket, { type: 'error', message: 'Subscription limit reached' });
-                return;
-            }
-
             const lastSeq = typeof message?.lastSeq === 'number' && Number.isInteger(message.lastSeq) && message.lastSeq >= 0
                 ? message.lastSeq
                 : null;
 
-            if (lastSeq !== null) {
-                socket.replayingMatches = socket.replayingMatches || new Map();
-                if (!socket.replayingMatches.has(matchId)) {
-                    socket.replayingMatches.set(matchId, []);
-                }
+            const adding = addSubscription(socket, matchId, lastSeq);
+            socket.newSubscriptions.set(matchId, adding);
+            const refused = await adding.finally(() => socket.newSubscriptions.delete(matchId));
+            if (refused) {
+                sendJson(socket, { type: 'error', ...refused });
+                return;
             }
-
-            await subscribe(matchId, socket);
-            socket.subscriptions.add(matchId);
 
             sendJson(socket, { type: 'subscribed', matchId });
 
@@ -714,7 +747,7 @@ export function attachWebSocketServer(server, {
                 ? message.lastSeq
                 : null;
 
-            if (lastSeq !== null) {
+            if (lastSeq !== null && await isWatching(socket, matchId)) {
                 await performReplayGap(socket, matchId, lastSeq);
             }
             return;
@@ -777,6 +810,11 @@ export function attachWebSocketServer(server, {
             try {
                 if (!process.env.DATABASE_URL) {
                     sendJson(socket, { type: 'error', message: 'Database not configured for replay' });
+                    return;
+                }
+
+                if (!(await checkMatchExists(matchId))) {
+                    sendJson(socket, { type: 'error', code: 'match_not_found', message: `Match ${matchId} not found` });
                     return;
                 }
 
@@ -861,7 +899,7 @@ export function attachWebSocketServer(server, {
             }
 
             const emoji = message?.emoji;
-            if (typeof emoji === 'string' && ALLOWED_EMOJIS.includes(emoji)) {
+            if (typeof emoji === 'string' && ALLOWED_EMOJIS.includes(emoji) && await isWatching(socket, matchId)) {
                 let counts = null;
                 if (activePub && activePub.status === 'ready') {
                     counts = await recordReactionInRedis(matchId, emoji, activePub);
@@ -1010,6 +1048,7 @@ export function attachWebSocketServer(server, {
         socket.on('pong', () => { socket.isAlive = true; });
 
         socket.subscriptions = new Set();
+        socket.newSubscriptions = new Map();
         socket.messagesLeft = MESSAGE_BURST;
         socket.lastMessageAt = Date.now();
         socket.ignoredMessages = 0;

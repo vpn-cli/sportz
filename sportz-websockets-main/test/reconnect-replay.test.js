@@ -583,6 +583,13 @@ describe('Reconnect Replay & Sequence Recovery Tests', () => {
                 const onMsg = (raw) => {
                     try {
                         const msg = JSON.parse(raw.toString());
+                        if (msg.type === 'subscribed') {
+                            client.send(JSON.stringify({
+                                type: 'replay',
+                                matchId: testMatchId,
+                                lastSeq: 2,
+                            }));
+                        }
                         if (msg.type === 'replay_events') {
                             client.off('message', onMsg);
                             clearTimeout(timeout);
@@ -591,11 +598,8 @@ describe('Reconnect Replay & Sequence Recovery Tests', () => {
                     } catch {}
                 };
                 client.on('message', onMsg);
-                client.send(JSON.stringify({
-                    type: 'replay',
-                    matchId: testMatchId,
-                    lastSeq: 2,
-                }));
+                // Only a client that watches the match gets a replay
+                client.send(JSON.stringify({ type: 'subscribe', matchId: testMatchId }));
             });
         });
 
