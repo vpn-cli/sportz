@@ -32,7 +32,7 @@ import {
 } from "./arcjet.js";
 import { commentaryRouter } from "./routes/commentary.js";
 import { initRedis } from "./redis/redis.js";
-import { warmupDatabase } from "./db/db.js";
+import { pool, warmupDatabase } from "./db/db.js";
 
 const PORT = Number(process.env.PORT || 8000);
 const HOST = process.env.HOST || '0.0.0.0';
