@@ -39,11 +39,11 @@ function generateDeterministicInsights(match, commentaryList) {
   if (recentGoal) {
     keyPoints.push(`Crucial breakthrough delivered by ${recentGoal.actor || recentGoal.team || 'key attackers'} in recent action.`);
   } else {
-    keyPoints.push(`Defensive discipline has defined the midfield battle with high-intensity pressing.`);
+    keyPoints.push(`No single play has decided the match in the last few events.`);
   }
 
   if (recentCard) {
-    keyPoints.push(`Disciplinary pressure mounting following recent fouls and card warnings.`);
+    keyPoints.push(`Disciplinary pressure is mounting after a recent foul.`);
   } else {
     keyPoints.push(`Clean, calculated game management from both coaching setups.`);
   }
@@ -59,19 +59,16 @@ function generateDeterministicInsights(match, commentaryList) {
         : `Momentum firmly tilts toward ${favored} following recent scoring efficiency.`,
     },
     keyTacticalPoints: keyPoints,
-    standoutPlayers: recentEvents
-      .filter(c => c.actor)
-      .slice(0, 3)
-      .map(c => `${c.actor} (${c.team || 'Star'})`)
-      .concat([`${homeTeam} Playmaker`, `${awayTeam} Goalkeeper`])
-      .slice(0, 2),
+    standoutPlayers: [...new Set(
+      recentEvents.filter(c => c.actor).map(c => (c.team ? `${c.actor} (${c.team})` : c.actor))
+    )].slice(0, 2),
     predictedOutcome: status === 'finished'
       ? `Match concluded ${homeScore} - ${awayScore}.`
       : scoreDiff > 0
         ? `${homeTeam} favored to maintain lead and close out a ${homeScore}-${awayScore} victory.`
         : scoreDiff < 0
           ? `${awayTeam} poised to secure the win under sustained counter-attack pressure.`
-          : `A tightly contested finish likely ending in a draw or 1-goal decider.`,
+          : `A tightly contested finish that one play can decide.`,
     generatedBy: 'deterministic-fallback'
   };
 }
