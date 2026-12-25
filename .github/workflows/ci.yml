@@ -50,13 +50,13 @@ jobs:
         REDIS_URL: redis://127.0.0.1:6379
         DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/sportz_test
       run: |
-        npm install
+        npm ci
         npm run db:migrate
         npm test
         
     - name: Verify Frontend (React/Vite)
       working-directory: ./sportz-frontend-main
       run: |
-        npm install
+        npm ci
         npm test
         npm run build
