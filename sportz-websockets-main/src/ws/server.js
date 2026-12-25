@@ -173,14 +173,27 @@ export function attachWebSocketServer(server, {
     const matchEventBuffer = new Map();
     const recentlyBroadcastSeq = new Map();
 
-    function recordLocalSeq(matchId, seq) {
-        if (seq === undefined || seq === null) return;
+    // The type and the score are part of the key: a goal sends its commentary and its score
+    // with one sequence number, and a corrected score can repeat the number of the first one.
+    function broadcastKey(payload) {
+        const seq = payload.data?.sequence ?? payload.data?.seq ?? payload.sequence ?? payload.seq;
+        if (seq === undefined || seq === null) return null;
+        return [payload.type, seq, payload.data?.homeScore, payload.data?.awayScore].join(':');
+    }
+
+    function wasBroadcastLocally(matchId, payload) {
+        return Boolean(recentlyBroadcastSeq.get(matchId)?.has(broadcastKey(payload)));
+    }
+
+    function recordLocalBroadcast(matchId, payload) {
+        const key = broadcastKey(payload);
+        if (key === null) return;
         let set = recentlyBroadcastSeq.get(matchId);
         if (!set) {
             set = new Set();
             recentlyBroadcastSeq.set(matchId, set);
         }
-        set.add(seq);
+        set.add(key);
         if (set.size > 500) {
             const first = set.values().next().value;
             set.delete(first);
@@ -195,10 +208,7 @@ export function attachWebSocketServer(server, {
         if (!subscribers || subscribers.size === 0) return;
 
         const stamped = payload.serverTimestamp ? payload : { ...payload, serverTimestamp: Date.now() };
-        const seq = stamped.data?.sequence ?? stamped.data?.seq ?? stamped.sequence ?? stamped.seq;
-        if (seq !== undefined && seq !== null) {
-            recordLocalSeq(matchId, seq);
-        }
+        recordLocalBroadcast(matchId, stamped);
         const message = JSON.stringify(stamped);
 
         for (const client of subscribers) {
@@ -216,9 +226,8 @@ export function attachWebSocketServer(server, {
 
     function localBroadcastToAll(payload) {
         const stamped = payload.serverTimestamp ? payload : { ...payload, serverTimestamp: Date.now() };
-        const seq = stamped.data?.seq ?? stamped.data?.sequence ?? stamped.seq ?? stamped.sequence;
-        if (seq !== undefined && seq !== null && stamped.matchId) {
-            recordLocalSeq(Number(stamped.matchId), seq);
+        if (stamped.matchId) {
+            recordLocalBroadcast(Number(stamped.matchId), stamped);
         }
         if (process.env.BENCHMARK_LOOP_STRINGIFY === '1' || process.env.BENCHMARK_LOOP_STRINGIFY === 'true') {
             for (const client of wss.clients) {
@@ -243,25 +252,17 @@ export function attachWebSocketServer(server, {
                     if (parsed.type === 'match_created' && parsed.data?.id) {
                         knownMatchIdsSet.add(Number(parsed.data.id));
                     }
-                    const globalSeq = parsed.data?.seq ?? parsed.data?.sequence ?? parsed.seq ?? parsed.sequence;
-                    if (globalSeq !== undefined && globalSeq !== null && parsed.matchId) {
-                        const set = recentlyBroadcastSeq.get(Number(parsed.matchId));
-                        if (set && set.has(globalSeq)) {
-                            // Already broadcast locally by this instance during degraded mode
-                            return;
-                        }
+                    if (parsed.matchId && wasBroadcastLocally(Number(parsed.matchId), parsed)) {
+                        // Already broadcast locally by this instance during degraded mode
+                        return;
                     }
                     localBroadcastToAll(parsed);
                 } else if (channel.startsWith('sportz:match:')) {
                     const matchId = Number(channel.split(':')[2]);
                     if (matchId) {
-                        const seq = parsed.data?.sequence ?? parsed.data?.seq ?? parsed.sequence ?? parsed.seq;
-                        if (seq !== undefined && seq !== null) {
-                            const set = recentlyBroadcastSeq.get(matchId);
-                            if (set && set.has(seq)) {
-                                // Already broadcast locally by this instance during degraded mode
-                                return;
-                            }
+                        if (wasBroadcastLocally(matchId, parsed)) {
+                            // Already broadcast locally by this instance during degraded mode
+                            return;
                         }
                         localBroadcastToMatch(matchId, parsed);
                     }
