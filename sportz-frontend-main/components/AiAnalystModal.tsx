@@ -42,6 +42,9 @@ export const AiAnalystModal: React.FC<AiAnalystModalProps> = ({
 
   if (!isOpen || !match) return null;
 
+  // The server answers with a simple analysis of its own when Gemini does not answer
+  const author = isLoading || !insights ? null : insights.generatedBy?.startsWith('gemini') ? 'gemini' : 'server';
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
       <div 
@@ -55,11 +58,13 @@ export const AiAnalystModal: React.FC<AiAnalystModalProps> = ({
               🤖
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <h3 className="text-lg font-black text-brand-dark">AI Match Analyst</h3>
-                <span className="text-[10px] font-mono font-bold bg-white text-black border border-black px-2 py-0.5 rounded-full">
-                  Gemini 3.8 Flash
-                </span>
+                {author && (
+                  <span className="text-[10px] font-mono font-bold bg-white text-black border border-black px-2 py-0.5 rounded-full whitespace-nowrap">
+                    {author === 'gemini' ? 'Gemini 3.8 Flash' : 'Simple analysis, not AI'}
+                  </span>
+                )}
               </div>
               <p className="text-xs font-semibold text-brand-dark/80">
                 {match.homeTeam} vs {match.awayTeam} ({match.homeScore} - {match.awayScore})
@@ -82,7 +87,7 @@ export const AiAnalystModal: React.FC<AiAnalystModalProps> = ({
               <div className="space-y-1">
                 <p className="font-black text-base text-gray-900">Synthesizing Match Intelligence...</p>
                 <p className="text-xs text-gray-500 font-medium max-w-sm mx-auto">
-                  Parsing live commentary sequence, momentum swings, and play-by-play telemetry with Google Gemini.
+                  Parsing live commentary sequence, momentum swings, and play-by-play telemetry.
                 </p>
               </div>
             </div>
@@ -166,24 +171,26 @@ export const AiAnalystModal: React.FC<AiAnalystModalProps> = ({
               </div>
 
               {/* Standout Players & Predicted Outcome */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 bg-gray-50 border border-black/20 rounded-xl space-y-1">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-gray-500 flex items-center gap-1">
-                    <span>⭐</span> Standout Performers
-                  </span>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {insights.standoutPlayers?.map((player, idx) => (
-                      <span
-                        key={idx}
-                        className="text-xs font-bold bg-white border border-black/20 px-2 py-1 rounded-md text-gray-800"
-                      >
-                        {player}
-                      </span>
-                    ))}
+              <div className="flex flex-col sm:flex-row gap-3">
+                {insights.standoutPlayers?.length > 0 && (
+                  <div className="flex-1 p-3 bg-gray-50 border border-black/20 rounded-xl space-y-1">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-gray-500 flex items-center gap-1">
+                      <span>⭐</span> Standout Performers
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {insights.standoutPlayers.map((player, idx) => (
+                        <span
+                          key={idx}
+                          className="text-xs font-bold bg-white border border-black/20 px-2 py-1 rounded-md text-gray-800"
+                        >
+                          {player}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
-                <div className="p-3 bg-brand-yellow/20 border border-black/20 rounded-xl space-y-1">
+                <div className="flex-1 p-3 bg-brand-yellow/20 border border-black/20 rounded-xl space-y-1">
                   <span className="text-[10px] font-black uppercase tracking-wider text-gray-600 flex items-center gap-1">
                     <span>🔮</span> Predicted Outcome
                   </span>
@@ -197,11 +204,12 @@ export const AiAnalystModal: React.FC<AiAnalystModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-gray-50 border-t-2 border-black flex items-center justify-between">
+        <div className="p-4 bg-gray-50 border-t-2 border-black flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <span className="text-[10px] font-mono text-gray-500">
-            Powered by Gemini Multi-Turn Tactical Engine
+            {author === 'gemini' && 'Written by Google Gemini'}
+            {author === 'server' && 'Made from the score and the last events. Gemini is not available right now.'}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-end gap-2 flex-shrink-0">
             <button
               onClick={loadInsights}
               disabled={isLoading}
