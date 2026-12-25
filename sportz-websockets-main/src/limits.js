@@ -6,8 +6,13 @@ import net from 'node:net';
 // If it adds more than one, all visitors look like one address. So each limit by address
 // must be high enough for all visitors together.
 
+function setting(name, normal) {
+    const value = Number(process.env[name]);
+    return process.env[name] && value >= 0 ? value : normal;
+}
+
 // A visitor has one connection open. One address can take half of all places, not all of them.
-export const MAX_CONNECTIONS = Number(process.env.MAX_WS_CONNECTIONS) || 1000;
+export const MAX_CONNECTIONS = setting('MAX_WS_CONNECTIONS', 1000);
 export const MAX_CONNECTIONS_PER_ADDRESS = Math.ceil(MAX_CONNECTIONS / 2);
 
 // One home or phone has a whole /64 block of IPv6 addresses, so the block counts as one address.
@@ -74,3 +79,9 @@ export function createRateLimiter(max) {
         return Math.max(0, count - max);
     };
 }
+
+// Gemini costs money. A match keeps its answer until it changes. For a match that changes all the
+// time, a new question goes out once a minute at most. Without Gemini, the page shows a simple analysis.
+export const AI_PAUSE_MS = 60_000;
+export const MAX_AI_CALLS_PER_DAY = setting('MAX_AI_CALLS_PER_DAY', 200);
+export const MAX_KEPT_AI_ANSWERS = 500;

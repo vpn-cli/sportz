@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { AI_PAUSE_MS, MAX_AI_CALLS_PER_DAY, MAX_KEPT_AI_ANSWERS } from '../limits.js';
 
 /**
  * Fallback deterministic tactical analysis when GEMINI_API_KEY is not configured or network call fails.
@@ -75,18 +76,55 @@ function generateDeterministicInsights(match, commentaryList) {
   };
 }
 
+// Match id -> { version, askedAt, answer (a promise), failed }
+const keptAnswers = new Map();
+let today = '';
+let callsToday = 0;
+
+function mayAskToday() {
+  const date = new Date().toISOString().slice(0, 10);
+  if (date !== today) {
+    today = date;
+    callsToday = 0;
+  }
+  if (callsToday >= MAX_AI_CALLS_PER_DAY) return false;
+  callsToday += 1;
+  return true;
+}
+
 /**
- * Generates AI Tactical Insights using Gemini 3.8 Flash with strict JSON schema constraints.
+ * Gives the analysis of a match: a kept answer of Gemini, a new one, or the simple analysis.
  */
 export async function generateMatchInsights(match, commentaryList) {
-  const apiKey = process.env.GEMINI_API_KEY;
-
-  if (!apiKey) {
+  if (!process.env.GEMINI_API_KEY) {
     return generateDeterministicInsights(match, commentaryList);
   }
 
+  const version = [match.lastSeq, match.homeScore, match.awayScore, match.status].join(':');
+  let kept = keptAnswers.get(match.id);
+  const isCurrent = kept?.version === version && !kept.failed;
+  const isRecent = kept && Date.now() - kept.askedAt < AI_PAUSE_MS;
+
+  if (!isCurrent && !isRecent) {
+    if (!mayAskToday()) return generateDeterministicInsights(match, commentaryList);
+
+    kept = { version, askedAt: Date.now(), answer: askGemini(match, commentaryList), failed: false };
+    keptAnswers.delete(match.id);
+    keptAnswers.set(match.id, kept);
+    if (keptAnswers.size > MAX_KEPT_AI_ANSWERS) keptAnswers.delete(keptAnswers.keys().next().value);
+  }
+
+  const answer = await kept.answer;
+  if (!answer) kept.failed = true;
+  return answer ?? generateDeterministicInsights(match, commentaryList);
+}
+
+/**
+ * Asks Gemini 3.8 Flash with strict JSON schema constraints. Gives null when that fails.
+ */
+async function askGemini(match, commentaryList) {
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     const recentEventsSummary = commentaryList.slice(0, 10).map(c => 
       `- Minute ${c.minute || 'N/A'}: [${c.eventType || 'play'}] ${c.team ? `(${c.team}) ` : ''}${c.message} (Actor: ${c.actor || 'N/A'})`
@@ -133,9 +171,7 @@ Output a strictly conforming JSON object with this exact structure:
     });
 
     const text = response.text?.trim();
-    if (!text) {
-      return generateDeterministicInsights(match, commentaryList);
-    }
+    if (!text) return null;
 
     const parsed = JSON.parse(text);
     return {
@@ -144,6 +180,6 @@ Output a strictly conforming JSON object with this exact structure:
     };
   } catch (err) {
     console.error('Failed to generate Gemini AI insights, falling back to deterministic engine:', err?.message || err);
-    return generateDeterministicInsights(match, commentaryList);
+    return null;
   }
 }
