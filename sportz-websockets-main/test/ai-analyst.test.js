@@ -86,3 +86,33 @@ describe('AI analysis: how often the server asks Gemini', () => {
         expect((await import('../src/limits.js')).MAX_AI_CALLS_PER_DAY).toBe(expected);
     });
 });
+
+describe('Simple analysis, without Gemini', () => {
+    let generateMatchInsights;
+    const lines = [
+        { eventType: 'three', team: 'Neon FC', actor: null, message: 'Three-pointer.' },
+        { eventType: 'foul', team: 'Pixel United', actor: null, message: 'Foul.' },
+    ];
+
+    beforeEach(async () => {
+        vi.stubEnv('GEMINI_API_KEY', '');
+        ({ generateMatchInsights } = await import('../src/services/aiAnalyst.js'));
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each(['basketball', 'cricket', 'football'])('uses no words of another sport and invents no player: %s', async (sport) => {
+        for (const homeScore of [0, 1]) {
+            for (const list of [[], lines]) {
+                const answer = await generateMatchInsights(match(1, { sport, homeScore }), list);
+                expect(JSON.stringify(answer)).not.toMatch(/goal|midfield|playmaker|card/i);
+                expect(answer.standoutPlayers).toEqual([]);
+                expect(answer.keyTacticalPoints).toHaveLength(3);
+            }
+        }
+    });
+
+    it('names the players of the last events, each once', async () => {
+        const answer = await generateMatchInsights(match(1), ['Ada', 'Ada', 'Lin'].map((actor) => ({ ...lines[0], actor })));
+        expect(answer.standoutPlayers).toEqual(['Ada (Neon FC)', 'Lin (Neon FC)']);
+    });
+});
