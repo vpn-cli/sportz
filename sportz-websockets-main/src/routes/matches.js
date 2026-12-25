@@ -12,6 +12,7 @@ import { getMatchStatus } from "../utils/match-status.js";
 import { desc, eq } from "drizzle-orm";
 import { generateMatchInsights } from "../services/aiAnalyst.js";
 import { hasAdminKey, refuseWithoutAdminKey } from "../admin-key.js";
+import { MAX_SCORE } from "../limits.js";
 
 export const matchRouter = Router();
 
@@ -99,6 +100,8 @@ matchRouter.patch('/:id/score', async (req, res) => {
                 status: matches.status,
                 startTime: matches.startTime,
                 endTime: matches.endTime,
+                homeScore: matches.homeScore,
+                awayScore: matches.awayScore,
             })
             .from(matches)
             .where(eq(matches.id, matchId))
@@ -106,6 +109,12 @@ matchRouter.patch('/:id/score', async (req, res) => {
 
         if (!existing) {
             return res.status(404).json({ error: 'Match not found' });
+        }
+
+        // An older match can already have more. It stays usable, but does not grow.
+        const { homeScore, awayScore } = bodyParsed.data;
+        if (homeScore > Math.max(MAX_SCORE, existing.homeScore) || awayScore > Math.max(MAX_SCORE, existing.awayScore)) {
+            return res.status(400).json({ error: `The highest score is ${MAX_SCORE}.` });
         }
 
         if (existing.status === MATCH_STATUS.SCHEDULED) {
@@ -119,10 +128,7 @@ matchRouter.patch('/:id/score', async (req, res) => {
 
         const [updated] = await db
             .update(matches)
-            .set({
-                homeScore: bodyParsed.data.homeScore,
-                awayScore: bodyParsed.data.awayScore,
-            })
+            .set({ homeScore, awayScore })
             .where(eq(matches.id, matchId))
             .returning();
 

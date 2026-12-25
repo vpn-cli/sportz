@@ -32,6 +32,7 @@ import {
     isBenchmarkBypassEnabled,
 } from "./arcjet.js";
 import { commentaryRouter } from "./routes/commentary.js";
+import { MAX_BODY } from "./limits.js";
 import { initRedis } from "./redis/redis.js";
 import { db, pool, warmupDatabase } from "./db/db.js";
 import { createDemoEvents } from "./demo/demo-events.js";
@@ -50,7 +51,7 @@ app.use(cors({
     origin: '*', // Allows all origins, including localhost and Vercel domains
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 }));
-app.use(express.json());
+app.use(express.json({ limit: MAX_BODY }));
 app.use(debugIpMiddleware());
 
 app.get('/', (req, res) => {

@@ -103,6 +103,16 @@ describe('Server start (src/index.js)', () => {
         }, 60000);
     });
 
+    it('refuses a request body that is far longer than any real one', async () => {
+        const post = (message) => fetch(`${baseUrl}/matches/abc/commentary`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message, minute: 1 }),
+        });
+        expect((await post('x'.repeat(5_000))).status).toBe(400); // read: "abc" is no match number
+        expect((await post('x'.repeat(20_000))).status).toBe(413);
+    });
+
     describe('GET /event-loop-stats', () => {
         const stats = async (query = '') => (await fetch(`${baseUrl}/event-loop-stats${query}`)).json();
 
