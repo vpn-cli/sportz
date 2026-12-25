@@ -29,5 +29,8 @@ export const MESSAGES_PER_SECOND = 10;
 // More messages than allowed are ignored. After this many, the connection is closed.
 export const MAX_IGNORED_MESSAGES = 1000;
 
+// How long the highest match number is kept, before the next made-up number asks for it again.
+export const HIGHEST_MATCH_ID_MS = 2000;
+
 // A phone that comes back gets at most 200 missed events, about 0.4 MB.
 export const MAX_WAITING_BYTES = 1024 * 1024;
