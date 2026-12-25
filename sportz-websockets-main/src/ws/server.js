@@ -12,7 +12,16 @@ import {
     arcjetMode,
     isBenchmarkBypassEnabled,
 } from "../arcjet.js";
-import { MAX_CONNECTIONS, MAX_CONNECTIONS_PER_ADDRESS, addressKey } from "../limits.js";
+import {
+    MAX_CONNECTIONS,
+    MAX_CONNECTIONS_PER_ADDRESS,
+    MAX_IGNORED_MESSAGES,
+    MAX_MESSAGE_BYTES,
+    MAX_WAITING_BYTES,
+    MESSAGE_BURST,
+    MESSAGES_PER_SECOND,
+    addressKey,
+} from "../limits.js";
 import {
     getMatchChannel,
     GLOBAL_CHANNEL,
@@ -31,6 +40,30 @@ function sendJson(socket, payload) {
     if (socket.readyState !== WebSocket.OPEN) return;
 
     socket.send(JSON.stringify(payload));
+}
+
+// False for a closed connection. A client that does not read is cut off here, because all
+// messages that wait for it stay in the memory of the server.
+function canReceive(socket) {
+    if (socket.readyState !== WebSocket.OPEN) return false;
+    if (socket.bufferedAmount <= MAX_WAITING_BYTES) return true;
+    socket.terminate();
+    return false;
+}
+
+// Each socket has a store of messages that fills up again over time. False: ignore this message.
+function takeMessage(socket) {
+    const now = Date.now();
+    const refill = ((now - socket.lastMessageAt) / 1000) * MESSAGES_PER_SECOND;
+    socket.messagesLeft = Math.min(MESSAGE_BURST, socket.messagesLeft + refill);
+    socket.lastMessageAt = now;
+    if (socket.messagesLeft >= 1) {
+        socket.messagesLeft -= 1;
+        return true;
+    }
+    socket.ignoredMessages += 1;
+    if (socket.ignoredMessages > MAX_IGNORED_MESSAGES) socket.terminate();
+    return false;
 }
 
 function broadcastToAll(wss, payload) {
@@ -222,7 +255,7 @@ export function attachWebSocketServer(server, {
         const message = JSON.stringify(stamped);
 
         for (const client of subscribers) {
-            if (client.readyState === WebSocket.OPEN) {
+            if (canReceive(client)) {
                 // If this socket is actively replaying missed history for this match,
                 // queue live broadcasts so replay messages arrive first without out-of-order drops.
                 if (client.replayingMatches && client.replayingMatches.has(matchId)) {
@@ -248,8 +281,7 @@ export function attachWebSocketServer(server, {
         }
         const message = JSON.stringify(stamped);
         for (const client of wss.clients) {
-            if (client.readyState !== WebSocket.OPEN) continue;
-            client.send(message);
+            if (canReceive(client)) client.send(message);
         }
     }
 
@@ -787,7 +819,7 @@ export function attachWebSocketServer(server, {
 
                 // Stream directly to THIS socket alone without touching global DATA_SOURCE
                 for (const row of rows) {
-                    if (socket.readyState !== 1 || replayState.cancelled) {
+                    if (!canReceive(socket) || replayState.cancelled) {
                         break;
                     }
                     sendJson(socket, {
@@ -878,7 +910,7 @@ export function attachWebSocketServer(server, {
         }
     }
 
-    const wss = new WebSocketServer({ noServer: true, path: '/ws', maxPayload: 1024 * 1024 });
+    const wss = new WebSocketServer({ noServer: true, path: '/ws', maxPayload: MAX_MESSAGE_BYTES });
 
     server.on('upgrade', (req, socket, head) => {
         // Node takes its own listeners off this socket. Without one, a connection that breaks
@@ -978,10 +1010,18 @@ export function attachWebSocketServer(server, {
         socket.on('pong', () => { socket.isAlive = true; });
 
         socket.subscriptions = new Set();
+        socket.messagesLeft = MESSAGE_BURST;
+        socket.lastMessageAt = Date.now();
+        socket.ignoredMessages = 0;
 
         sendJson(socket, { type: 'welcome' });
 
+        // The answer to a ping of the protocol is sent by ws itself, so it only counts here.
+        socket.on('ping', () => canReceive(socket) && takeMessage(socket));
+
         socket.on('message', (data) => {
+            if (!canReceive(socket) || !takeMessage(socket)) return;
+
             handleMessage(socket, data).catch((err) => {
                 console.error('[WebSocket] Message failed:', err);
                 sendJson(socket, {

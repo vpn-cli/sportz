@@ -19,3 +19,15 @@ export function addressKey(ip) {
     const zeros = Array(Math.max(0, 8 - start.length - end.length)).fill('0');
     return [...start, ...zeros, ...end].slice(0, 4).join(':');
 }
+
+// The longest message of the page has about 60 characters.
+export const MAX_MESSAGE_BYTES = 4 * 1024;
+
+// The page sends one or two messages for each click. Fast clicking is about 8 clicks a second.
+export const MESSAGE_BURST = 100;
+export const MESSAGES_PER_SECOND = 10;
+// More messages than allowed are ignored. After this many, the connection is closed.
+export const MAX_IGNORED_MESSAGES = 1000;
+
+// A phone that comes back gets at most 200 missed events, about 0.4 MB.
+export const MAX_WAITING_BYTES = 1024 * 1024;
