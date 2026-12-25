@@ -123,7 +123,6 @@ export function isLocalhostIp(ip, env = process.env, logger = console) {
     }
     const normalized = normalizeIp(ip);
     return (
-        !normalized ||
         normalized === '127.0.0.1' ||
         normalized === '::1' ||
         normalized === 'localhost'

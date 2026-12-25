@@ -89,6 +89,8 @@ describe('Arcjet configuration, IP resolution, and decision logging', () => {
             expect(normalizeIp('::ffff:127.0.0.1')).toBe('127.0.0.1');
             expect(isLocalhostIp('::ffff:127.0.0.1')).toBe(true);
             expect(isLocalhostIp('::ffff:203.0.113.55')).toBe(false);
+            // A connection that is already gone has no address. The limits must still count it.
+            expect(isLocalhostIp(null)).toBe(false);
         });
 
         it('falls back to socket.remoteAddress if rightmost XFF entry is malformed', () => {
