@@ -211,7 +211,7 @@ DATABASE_URL="postgresql://user:password@endpoint.neon.tech/neondb?sslmode=requi
 PORT=8000
 HOST="0.0.0.0"
 ARCJET_KEY="your_arcjet_key_here" # Optional in development
-ARCJET_ENV="development"
+# ARCJET_ENV="development" # Only on your own PC: Arcjet then blocks nothing. Never on a live server
 DEMO_EVENTS="true" # Optional: invented matches that play while someone watches
 ADMIN_API_KEY="" # For your own tools only, see "Admin key" below
 ```
@@ -427,6 +427,7 @@ During multi-run benchmarking on a single laptop (2 server instances, Redis, and
 ## 🔒 Security & Resilience
 
 - **Arcjet Bot & DDoS Protection**: Analyzes incoming client request signatures and enforces rate limits before hitting sensitive database queries.
+- **Own Limits, Also Without Arcjet**: The server counts requests in memory, before Arcjet. For each address in 10 seconds: 600 requests, 100 changes and 300 new WebSocket connections. An open page sends 2 requests in that time, and a running Auto-Sim 4 changes. There are also highest numbers for open connections (1,000, `MAX_WS_CONNECTIONS`), for messages on one socket, and for the length of texts. All numbers are in [`src/limits.js`](./sportz-websockets-main/src/limits.js). They are high on purpose: it is not known how many addresses the host adds to `X-Forwarded-For`, and with more than one, all visitors look like one address. To find out, set `DEBUG_IP=1` for a short time and read the log.
 - **WebSocket Upgrade Verification**: Inspects upgrade requests at the HTTP server level to reject unauthorized or abusive connection spikes.
 - **Connection Isolation**: The frontend cleans up stale listeners on superseded WebSocket instances, preventing orphaned socket event loops and UI jitter.
 - **Safe Fallbacks & Degraded Mode**: If Redis disconnects mid-run, instances log loud degradation warnings and fall back to local-only broadcast without dropping messages on local sockets. When Redis reconnects, cluster subscriptions and reaction deltas automatically re-sync.
@@ -467,7 +468,7 @@ During multi-run benchmarking on a single laptop (2 server instances, Redis, and
    - Deployed on Render's free tier, the backend web service spins down after 15 minutes of inactivity. Initial cold-start requests incur a 30–50 second latency while the instance boots.
 7. **Arcjet Fail-Open on Protection Errors**:
    - When Arcjet returns an `ERROR` decision (for example, due to an upstream Decide API timeout/outage, network blip, or rule validation error such as a missing `User-Agent` header), the backend intentionally **fails open** and allows the HTTP request or WebSocket upgrade through so a third-party security service disruption cannot take down live match streaming.
-   - **Trade-off & Observability**: During an Arcjet outage, rate limiting and bot protection are temporarily unenforced. Every `ERROR` decision and unexpected protection exception is logged loudly via `console.error` (with secrets redacted) and tracked in-process via `arcjetErrors` (`{ count, lastErrorAt }`) on `GET /health` for alerting.
+   - **Trade-off & Observability**: During an Arcjet outage, its bot protection is not active, and only the server's own limits work. Every `ERROR` decision and unexpected protection exception is logged loudly via `console.error` (with secrets redacted) and tracked in-process via `arcjetErrors` (`{ count, lastErrorAt }`) on `GET /health` for alerting.
 
 ---
 
