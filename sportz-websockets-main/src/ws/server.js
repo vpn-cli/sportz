@@ -25,6 +25,7 @@ import {
     addressKey,
     createRateLimiter,
 } from "../limits.js";
+import { isAllowedOrigin } from "../origins.js";
 import {
     getMatchChannel,
     GLOBAL_CHANNEL,
@@ -993,6 +994,11 @@ export function attachWebSocketServer(server, {
     async function acceptUpgrade(req, socket, head) {
         if (req.url.split('?')[0] !== '/ws') {
             refuseUpgrade(socket, '404 Not Found');
+            return;
+        }
+
+        if (!isAllowedOrigin(req.headers.origin)) {
+            refuseUpgrade(socket, '403 Forbidden');
             return;
         }
 

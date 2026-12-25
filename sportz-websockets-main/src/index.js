@@ -36,6 +36,7 @@ import {
 import { hasAdminKey } from "./admin-key.js";
 import { commentaryRouter } from "./routes/commentary.js";
 import { MAX_BODY } from "./limits.js";
+import { isAllowedOrigin } from "./origins.js";
 import { initRedis } from "./redis/redis.js";
 import { db, pool, warmupDatabase } from "./db/db.js";
 import { createDemoEvents } from "./demo/demo-events.js";
@@ -51,7 +52,7 @@ if (process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1') {
 }
 
 app.use(cors({
-    origin: '*', // Allows all origins, including localhost and Vercel domains
+    origin: (origin, done) => done(null, isAllowedOrigin(origin)),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 }));
 app.use(express.json({ limit: MAX_BODY }));

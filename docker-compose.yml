@@ -43,6 +43,7 @@ services:
       - ARCJET_KEY=${ARCJET_KEY}
       - ARCJET_ENV=${ARCJET_ENV:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
     depends_on:
       redis:
@@ -69,6 +70,7 @@ services:
       - ARCJET_KEY=${ARCJET_KEY}
       - ARCJET_ENV=${ARCJET_ENV:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
     depends_on:
       redis:

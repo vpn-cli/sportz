@@ -214,6 +214,7 @@ ARCJET_KEY="your_arcjet_key_here" # Optional in development
 # ARCJET_ENV="development" # Only on your own PC: Arcjet then blocks nothing. Never on a live server
 DEMO_EVENTS="true" # Optional: invented matches that play while someone watches
 ADMIN_API_KEY="" # For your own tools only, see "Admin key" below
+ALLOWED_ORIGINS="" # Optional: more pages that can use this server, see "Allowed Pages" below
 ```
 
 Push database migrations and start the server:
@@ -255,7 +256,7 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173) in your browser.
 
-The development server answers only on your own PC. To test on a phone in your network, set `VITE_DEV_HOST="0.0.0.0"` for that time.
+The development server answers only on your own PC. To test on a phone in your network, set `VITE_DEV_HOST="0.0.0.0"` for that time, and add the address that the phone opens to `ALLOWED_ORIGINS` of the backend.
 
 ---
 
@@ -430,6 +431,7 @@ During multi-run benchmarking on a single laptop (2 server instances, Redis, and
 
 - **Arcjet Bot & DDoS Protection**: Analyzes incoming client request signatures and enforces rate limits before hitting sensitive database queries.
 - **Own Limits, Also Without Arcjet**: The server counts requests in memory, before Arcjet. For each address in 10 seconds: 600 requests, 100 changes and 300 new WebSocket connections. An open page sends 2 requests in that time, and a running Auto-Sim 4 changes. There are also highest numbers for open connections (1,000, `MAX_WS_CONNECTIONS`), for messages on one socket, and for the length of texts. All numbers are in [`src/limits.js`](./sportz-websockets-main/src/limits.js). They are high on purpose: it is not known how many addresses the host adds to `X-Forwarded-For`, and with more than one, all visitors look like one address. To find out, set `DEBUG_IP=1` for a short time and read the log.
+- **Allowed Pages**: In a browser, only the live page and pages on your own PC can use the API and the WebSocket. Add more in `ALLOWED_ORIGINS`, for example preview pages: `https://sportz-*-my-team.vercel.app`. Scripts send no `Origin` header and are not affected.
 - **AI Answers Are Kept**: The server keeps the Gemini answer of a match until the match changes. It asks at most once a minute for each match and 200 times a day (`MAX_AI_CALLS_PER_DAY`). After that, the page shows the simple analysis that needs no key.
 - **WebSocket Upgrade Verification**: Inspects upgrade requests at the HTTP server level to reject unauthorized or abusive connection spikes.
 - **Connection Isolation**: The frontend cleans up stale listeners on superseded WebSocket instances, preventing orphaned socket event loops and UI jitter.
