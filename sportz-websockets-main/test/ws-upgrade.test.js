@@ -1,0 +1,118 @@
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import http from 'http';
+import net from 'net';
+import { WebSocket } from 'ws';
+import { attachWebSocketServer } from '../src/ws/server.js';
+
+const quiet = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+
+describe('WebSocket upgrade: one bad request harms nobody else', () => {
+    let server;
+    let port;
+    const rawSockets = [];
+    const clients = [];
+
+    async function start(options = {}) {
+        server = http.createServer();
+        const handles = attachWebSocketServer(server, {
+            enableRedis: false,
+            knownMatchIds: [1],
+            wsArcjetClient: null,
+            arcjetLogger: quiet,
+            ...options,
+        });
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        port = server.address().port;
+        return handles;
+    }
+
+    // Sends an upgrade request with any path, and gives the first line of the answer.
+    function upgrade(path) {
+        return new Promise((resolve, reject) => {
+            const socket = net.connect(port, '127.0.0.1');
+            rawSockets.push(socket);
+            let answer = '';
+            const timer = setTimeout(() => reject(new Error(`No answer for ${path}`)), 1500);
+            socket.on('data', (chunk) => { answer += chunk; });
+            socket.on('error', () => {});
+            socket.on('close', () => {
+                clearTimeout(timer);
+                resolve(answer.split('\r\n')[0]);
+            });
+            socket.write([
+                `GET ${path} HTTP/1.1`,
+                'Host: localhost',
+                'Connection: Upgrade',
+                'Upgrade: websocket',
+                'Sec-WebSocket-Version: 13',
+                `Sec-WebSocket-Key: ${Buffer.alloc(16).toString('base64')}`,
+                '\r\n',
+            ].join('\r\n'));
+        });
+    }
+
+    function connect(options) {
+        return new Promise((resolve, reject) => {
+            const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, options);
+            clients.push(client);
+            client.messages = [];
+            client.on('message', (data) => client.messages.push(JSON.parse(data.toString())));
+            client.on('open', () => resolve(client));
+            client.on('error', reject);
+        });
+    }
+
+    afterEach(async () => {
+        rawSockets.splice(0).forEach((socket) => socket.destroy());
+        clients.splice(0).forEach((client) => client.terminate());
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+    });
+
+    it('answers an address that cannot be read, and goes on', async () => {
+        await start();
+        expect(await upgrade('//')).toBe('HTTP/1.1 404 Not Found');
+        expect((await connect()).readyState).toBe(WebSocket.OPEN);
+    });
+
+    it('answers another path and closes the connection, instead of leaving it open', async () => {
+        await start();
+        expect(await upgrade('/other')).toBe('HTTP/1.1 404 Not Found');
+    });
+
+    it.each(['/other', '/ws'])('survives a connection that breaks during the upgrade to %s', async (path) => {
+        // The answer of the protection service takes a while: the visitor can be gone by then.
+        const protect = () => new Promise(() => {});
+        await start({ wsArcjetClient: { protect }, trustProxy: true });
+
+        const raw = new Promise((resolve) => server.on('upgrade', (_req, socket) => resolve(socket)));
+        const client = net.connect(port, '127.0.0.1');
+        rawSockets.push(client);
+        client.on('error', () => {});
+        client.write(
+            `GET ${path} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 198.51.100.80\r\n` +
+            'Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n'
+        );
+
+        // Without a listener, Node throws this error, and that ends the process.
+        const socket = await raw;
+        expect(() => socket.emit('error', new Error('read ECONNRESET'))).not.toThrow();
+    });
+
+    it('tells the visitor when a message fails, instead of ending the process', async () => {
+        const matchExists = async () => { throw new Error('database is down: secret-host'); };
+        await start({ knownMatchIds: null, matchExists });
+
+        const client = await connect();
+        client.send(JSON.stringify({ type: 'subscribe', matchId: 1 }));
+
+        await vi.waitFor(() => {
+            expect(client.messages).toContainEqual({
+                type: 'error',
+                code: 'server_error',
+                message: 'Something went wrong. Please try again.',
+            });
+        });
+        expect(client.readyState).toBe(WebSocket.OPEN);
+    });
+});
