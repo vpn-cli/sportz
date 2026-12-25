@@ -120,17 +120,19 @@ app.get('/health', (req, res) => {
 });
 
 app.get('/event-loop-stats', (req, res) => {
-    if (req.query.reset === '1') {
-        eventLoopMonitor.reset();
-    }
-    res.json({
+    const stats = {
         minMs: Number((eventLoopMonitor.min / 1e6).toFixed(2)),
         maxMs: Number((eventLoopMonitor.max / 1e6).toFixed(2)),
         meanMs: Number((eventLoopMonitor.mean / 1e6).toFixed(2)),
         p50Ms: Number((eventLoopMonitor.percentile(50) / 1e6).toFixed(2)),
         p95Ms: Number((eventLoopMonitor.percentile(95) / 1e6).toFixed(2)),
         p99Ms: Number((eventLoopMonitor.percentile(99) / 1e6).toFixed(2)),
-    });
+    };
+    // Reset after reading, so that the answer covers the time since the last reset.
+    if (req.query.reset === '1') {
+        eventLoopMonitor.reset();
+    }
+    res.json(stats);
 });
 
 app.use(securityMiddleware());
