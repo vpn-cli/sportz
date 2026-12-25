@@ -9,6 +9,7 @@ try {
 
 import express from 'express';
 import http from 'http';
+import { randomBytes } from 'crypto';
 import cors from 'cors';
 import { monitorEventLoopDelay } from 'perf_hooks';
 
@@ -195,6 +196,8 @@ server.listen(PORT, HOST, async () => {
     if (process.env.AUTO_SEED === 'true' || process.env.AUTO_SEED === '1') {
         const { spawn } = await import('child_process');
         console.log("Starting background seed worker (AUTO_SEED enabled)...");
+        // The seeder needs an admin key. Without one set, a new secret for this run is enough.
+        process.env.ADMIN_API_KEY ||= randomBytes(32).toString('hex');
         spawn('node', ['src/seed/seed.js'], {
             env: { ...process.env, API_URL: `http://127.0.0.1:${PORT}` },
             stdio: 'inherit'

@@ -213,6 +213,7 @@ HOST="0.0.0.0"
 ARCJET_KEY="your_arcjet_key_here" # Optional in development
 ARCJET_ENV="development"
 DEMO_EVENTS="true" # Optional: invented matches that play while someone watches
+ADMIN_API_KEY="" # For your own tools only, see "Admin key" below
 ```
 
 Push database migrations and start the server:
@@ -225,6 +226,8 @@ npm run dev
 ```
 
 **Demo events.** With `DEMO_EVENTS=true` the server keeps two invented matches live for each sport. Every 6 seconds, each of them that someone has open gets one event, with its score, until the match ends after about 4 to 6 minutes. Then a new match takes its place. While nobody has the site open, it does not use the database. Matches from football-data.org are never changed. Seeded matches that are past their end time, or have no end time and are older than two hours, are marked as finished. It is off unless you set it.
+
+**Admin key.** The site has no login. A visitor can add a commentary line and change the score of a live match, as the "Simulate" button does. Two things need the header `X-Admin-Key` with the value of `ADMIN_API_KEY`: making a match, and a commentary line with `status`, `score`, `provider`, `providerEventId` or `metadata`. `npm run seed` and `npm run ingest` send it, so set the same `ADMIN_API_KEY` on the server and where you run them. Without a key on the server, these requests are refused for everybody. The seeder that the server starts itself (`AUTO_SEED=true`, also `npm run dev`) needs no setting.
 
 #### 2. Frontend Service (`sportz-frontend-main`)
 
@@ -300,7 +303,7 @@ npm --prefix sportz-frontend-main test
 | :--- | :--- | :--- |
 | `GET` | `/health` | Healthcheck returning server status and timestamp. |
 | `GET` | `/matches?limit=100` | Fetch all matches with scores, status, and sport types. |
-| `POST` | `/matches` | Create a new match (triggers real-time broadcast). |
+| `POST` | `/matches` | Create a new match (triggers real-time broadcast). Needs the admin key. |
 | `GET` | `/matches/:id/commentary` | Fetch chronological commentary history for a match. |
 | `POST` | `/matches/:id/commentary` | Ingest new commentary entry (fans out to match subscribers). |
 | `POST` | `/matches/:id/score` | Update match score (broadcasts globally to all clients). |

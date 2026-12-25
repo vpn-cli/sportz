@@ -5,6 +5,7 @@ import { FeedRecorder } from './recorder.js';
 import { mapProviderMatchToEvents } from './provider-adapter.js';
 import { ingestEvent } from './ingest-service.js';
 import { resolveMatchForProvider, ingestEventViaApi } from './match-resolver.js';
+import { adminHeaders } from '../admin-key.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -132,7 +133,7 @@ export async function runReplayFromPostgres({
                 try {
                     await fetch(`${apiUrl}/matches/${row.matchId}/commentary`, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: adminHeaders(),
                         body: JSON.stringify(payload),
                     });
                 } catch {}

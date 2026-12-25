@@ -1,5 +1,6 @@
 import { matches } from '../db/schema.js';
 import { eq, and } from 'drizzle-orm';
+import { adminHeaders } from '../admin-key.js';
 
 /**
  * Resolves a provider match to a local match in Sportz.
@@ -59,7 +60,7 @@ export async function resolveMatchForProvider({
 
     if (apiUrl) {
         try {
-            const res = await fetch(`${apiUrl}/matches?limit=100`);
+            const res = await fetch(`${apiUrl}/matches?limit=100`, { headers: adminHeaders() });
             if (res.ok) {
                 const body = await res.json();
                 const list = Array.isArray(body.data) ? body.data : [];
@@ -71,7 +72,7 @@ export async function resolveMatchForProvider({
 
             const createRes = await fetch(`${apiUrl}/matches`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: adminHeaders(),
                 body: JSON.stringify({
                     sport: 'football',
                     homeTeam,
@@ -89,6 +90,7 @@ export async function resolveMatchForProvider({
                 const createBody = await createRes.json();
                 return createBody.data;
             }
+            console.error(`[Match Resolver] The server did not make the match (${createRes.status}). A 403 means: set the same ADMIN_API_KEY here and on the server.`);
         } catch (err) {
             console.error(`[Match Resolver] API resolution failed:`, err.message);
         }
@@ -110,7 +112,7 @@ export async function resolveMatchForProvider({
 export async function ingestEventViaApi({ apiUrl, eventPayload }) {
     const res = await fetch(`${apiUrl}/matches/${eventPayload.matchId}/commentary`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify(eventPayload),
     });
 

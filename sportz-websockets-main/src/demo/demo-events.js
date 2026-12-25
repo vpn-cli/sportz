@@ -9,7 +9,7 @@ const REFRESH_EVERY_MS = 60_000;
 const MATCH_LENGTH_MS = 2 * 3600 * 1000;
 const REFRESH_LOCK = 0x5b047; // any number that nothing else locks
 
-// The sport check matters: the public API lets a visitor make a "demo" match of any sport.
+// The sport check matters: the table can hold "demo" matches of other sports.
 const isLiveDemo = and(
     eq(matches.provider, DEMO_PROVIDER),
     eq(matches.status, 'live'),

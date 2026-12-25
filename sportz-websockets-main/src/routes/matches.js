@@ -11,6 +11,7 @@ import { db, withDbRetry, handleDbError } from "../db/db.js";
 import { getMatchStatus } from "../utils/match-status.js";
 import { desc, eq } from "drizzle-orm";
 import { generateMatchInsights } from "../services/aiAnalyst.js";
+import { hasAdminKey, refuseWithoutAdminKey } from "../admin-key.js";
 
 export const matchRouter = Router();
 
@@ -43,6 +44,8 @@ matchRouter.get('/', async (req, res) => {
 });
 
 matchRouter.post('/', async (req, res) => {
+    if (!hasAdminKey(req)) return refuseWithoutAdminKey(res);
+
     const parsed = createMatchSchema.safeParse(req.body);
 
     if (!parsed.success) {
