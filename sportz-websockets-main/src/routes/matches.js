@@ -31,7 +31,7 @@ matchRouter.get('/', async (req, res) => {
                 db
                     .select()
                     .from(matches)
-                    .orderBy(desc(matches.createdAt))
+                    .orderBy(desc(matches.createdAt), desc(matches.id))
                     .limit(limit),
             { isRead: true }
         );
