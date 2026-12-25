@@ -10,7 +10,9 @@ import {
     logArcjetError,
     logDebugIpIfEnabled,
     arcjetMode,
+    isBenchmarkBypassEnabled,
 } from "../arcjet.js";
+import { MAX_CONNECTIONS, MAX_CONNECTIONS_PER_ADDRESS, addressKey } from "../limits.js";
 import {
     getMatchChannel,
     GLOBAL_CHANNEL,
@@ -163,6 +165,9 @@ export function attachWebSocketServer(server, {
     redisPub = null,
     redisSub = null,
     enableRedis = true,
+    // A load test opens thousands of connections from one PC.
+    maxConnections = isBenchmarkBypassEnabled() ? Infinity : MAX_CONNECTIONS,
+    maxConnectionsPerAddress = MAX_CONNECTIONS_PER_ADDRESS,
     wsArcjetClient = wsArcjet,
     trustProxy = undefined,
     debugIp = undefined,
@@ -886,6 +891,27 @@ export function attachWebSocketServer(server, {
         });
     });
 
+    const openByAddress = new Map();
+    let openConnections = 0;
+
+    // Counts from the start of the upgrade, so that a connection that still waits counts too.
+    function takePlace(socket, clientIp) {
+        const address = addressKey(clientIp);
+        const own = openByAddress.get(address) || 0;
+        const addressIsFull = own >= maxConnectionsPerAddress && !isLocalhostIp(clientIp, process.env, arcjetLogger);
+        if (openConnections >= maxConnections || addressIsFull) return false;
+
+        openConnections++;
+        openByAddress.set(address, own + 1);
+        socket.once('close', () => {
+            openConnections--;
+            const left = openByAddress.get(address) - 1;
+            if (left > 0) openByAddress.set(address, left);
+            else openByAddress.delete(address);
+        });
+        return true;
+    }
+
     async function acceptUpgrade(req, socket, head) {
         if (req.url.split('?')[0] !== '/ws') {
             refuseUpgrade(socket, '404 Not Found');
@@ -902,6 +928,11 @@ export function attachWebSocketServer(server, {
             debugIp: debugIp !== undefined ? debugIp : isDebugIpEnabled(),
             logger: arcjetLogger,
         });
+
+        if (!takePlace(socket, clientIp)) {
+            refuseUpgrade(socket, '503 Service Unavailable');
+            return;
+        }
 
         if (wsArcjetClient && !isLocalhostIp(clientIp, process.env, arcjetLogger)) {
             try {
