@@ -32,7 +32,8 @@ import {
 } from "./arcjet.js";
 import { commentaryRouter } from "./routes/commentary.js";
 import { initRedis } from "./redis/redis.js";
-import { pool, warmupDatabase } from "./db/db.js";
+import { db, pool, warmupDatabase } from "./db/db.js";
+import { createDemoEvents } from "./demo/demo-events.js";
 
 const PORT = Number(process.env.PORT || 8000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -144,7 +145,8 @@ if (process.env.ENABLE_REDIS !== 'false' && (process.env.REDIS_URL || process.en
     await initRedis({ redisUrl: process.env.REDIS_URL });
 }
 
-const { broadcastMatchCreated, broadcastCommentary, broadcastScoreUpdate } = attachWebSocketServer(server);
+const hub = attachWebSocketServer(server);
+const { broadcastMatchCreated, broadcastCommentary, broadcastScoreUpdate } = hub;
 app.locals.broadcastMatchCreated = broadcastMatchCreated;
 app.locals.broadcastCommentary = broadcastCommentary;
 app.locals.broadcastScoreUpdate = broadcastScoreUpdate;
@@ -199,5 +201,10 @@ server.listen(PORT, HOST, async () => {
         });
     } else {
         console.log("Background seed worker disabled by default (opt-in via AUTO_SEED=true or 'npm run seed').");
+    }
+
+    if (process.env.DEMO_EVENTS === 'true' || process.env.DEMO_EVENTS === '1') {
+        console.log('Demo events enabled: invented matches play while someone has them open.');
+        createDemoEvents({ db, hub }).start();
     }
 });
