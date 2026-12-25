@@ -21,6 +21,11 @@ const { pool, warmups, demoStarts, started, loopMonitor } = vi.hoisted(() => {
     };
 });
 
+const { counters } = vi.hoisted(() => ({ counters: { resets: 0 } }));
+vi.mock('../src/ws/server.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    resetCheckMatchExistsQueryCount: () => { counters.resets++; },
+}));
 vi.mock('apminsight', () => ({ default: { config() {} } }));
 vi.mock('perf_hooks', async (importOriginal) => ({
     ...(await importOriginal()),
@@ -110,7 +115,43 @@ describe('Server start (src/index.js)', () => {
             body: JSON.stringify({ message, minute: 1 }),
         });
         expect((await post('x'.repeat(5_000))).status).toBe(400); // read: "abc" is no match number
-        expect((await post('x'.repeat(20_000))).status).toBe(413);
+        const tooLong = await post('x'.repeat(20_000));
+        expect(tooLong.status).toBe(413);
+        expect(await tooLong.json()).toEqual({ error: 'The request is too large.' });
+    });
+
+    it('answers a request that it cannot read with a fixed text, without file paths', async () => {
+        const res = await fetch(`${baseUrl}/matches`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{"sport":',
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'The request could not be read.' });
+    });
+
+    describe('switches that empty a measure', () => {
+        const visitor = { 'X-Forwarded-For': '198.51.100.40' };
+
+        async function resets(headers) {
+            counters.resets = 0;
+            loopMonitor.lagNs = 42e6;
+            const health = await fetch(`${baseUrl}/health?resetQueries=1&gc=1`, { headers });
+            const stats = await fetch(`${baseUrl}/event-loop-stats?reset=1`, { headers });
+            expect([health.status, (await health.json()).status]).toEqual([200, 'ok']);
+            expect((await stats.json()).maxMs).toBe(42);
+            return [counters.resets === 1, loopMonitor.lagNs === 0];
+        }
+
+        it('work on this PC and with the admin key, but not for a visitor', async () => {
+            vi.stubEnv('TRUST_PROXY', 'true');
+            vi.stubEnv('ADMIN_API_KEY', 'key-of-the-owner');
+            expect(await resets({})).toEqual([true, true]);
+            expect(await resets(visitor)).toEqual([false, false]);
+            expect(await resets({ ...visitor, 'X-Admin-Key': 'key-of-the-owner' })).toEqual([true, true]);
+            vi.stubEnv('TRUST_PROXY', undefined);
+            vi.stubEnv('ADMIN_API_KEY', undefined);
+        });
     });
 
     describe('GET /event-loop-stats', () => {

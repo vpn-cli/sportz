@@ -884,7 +884,11 @@ export function attachWebSocketServer(server, {
                 }
             } catch (err) {
                 console.error(`[Client Replay Error] Match ${matchId}:`, err);
-                sendJson(socket, { type: 'error', message: `Replay failed: ${err.message}` });
+                sendJson(socket, {
+                    type: 'error',
+                    code: 'replay_failed',
+                    message: 'The replay did not work. Please try again.',
+                });
             } finally {
                 replayState.decrementActive();
                 if (socket.activeClientReplay === replayState) {

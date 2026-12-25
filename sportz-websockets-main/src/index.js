@@ -30,7 +30,10 @@ import {
     debugIpMiddleware,
     getArcjetErrorStats,
     isBenchmarkBypassEnabled,
+    isLocalhostIp,
+    getClientIp,
 } from "./arcjet.js";
+import { hasAdminKey } from "./admin-key.js";
 import { commentaryRouter } from "./routes/commentary.js";
 import { MAX_BODY } from "./limits.js";
 import { initRedis } from "./redis/redis.js";
@@ -75,6 +78,9 @@ app.get('/config', (req, res) => {
     });
 });
 
+// A visitor could spoil the measurements with the reset switches below.
+const mayReset = (req) => isLocalhostIp(getClientIp(req)) || hasAdminKey(req);
+
 let lastCpuUsage = process.cpuUsage();
 let lastCpuTime = Date.now();
 
@@ -90,11 +96,11 @@ app.get('/health', (req, res) => {
     lastCpuUsage = currentCpu;
     lastCpuTime = currentTime;
 
-    if (req.query.resetQueries === '1') {
+    if (req.query.resetQueries === '1' && mayReset(req)) {
         resetCheckMatchExistsQueryCount();
         resetGapReplayDbQueryCount();
     }
-    if (typeof global.gc === 'function' && req.query.gc === '1') {
+    if (typeof global.gc === 'function' && req.query.gc === '1' && mayReset(req)) {
         global.gc();
     }
 
@@ -132,7 +138,7 @@ app.get('/event-loop-stats', (req, res) => {
         p99Ms: Number((eventLoopMonitor.percentile(99) / 1e6).toFixed(2)),
     };
     // Reset after reading, so that the answer covers the time since the last reset.
-    if (req.query.reset === '1') {
+    if (req.query.reset === '1' && mayReset(req)) {
         eventLoopMonitor.reset();
     }
     res.json(stats);
@@ -181,6 +187,17 @@ if (isBenchmarkBypassEnabled()) {
         res.json({ ok: true, serverSentAt: Date.now() });
     });
 }
+
+// Fixed texts: the error page of Express can show file paths and lines of code.
+app.use((err, _req, res, next) => {
+    if (res.headersSent) return next(err);
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'The request is too large.' });
+    if (err.status >= 400 && err.status < 500) {
+        return res.status(err.status).json({ error: 'The request could not be read.' });
+    }
+    console.error('Request failed:', err);
+    res.status(500).json({ error: 'Something went wrong. Please try again.' });
+});
 
 try {
     await warmupDatabase(5, pool, 5000);
