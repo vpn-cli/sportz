@@ -130,6 +130,33 @@ describe('Server start (src/index.js)', () => {
         expect(await res.json()).toEqual({ error: 'The request could not be read.' });
     });
 
+    it('lets only the known pages read the answers in a browser', async () => {
+        const allowed = async (origin) => {
+            const res = await fetch(`${baseUrl}/health`, { headers: origin ? { Origin: origin } : {} });
+            expect(res.status).toBe(200);
+            return res.headers.get('access-control-allow-origin');
+        };
+        expect(await allowed('https://sportz-rho.vercel.app')).toBe('https://sportz-rho.vercel.app');
+        expect(await allowed('http://localhost:3000')).toBe('http://localhost:3000');
+        expect(await allowed('https://example.com')).toBeNull();
+        expect(await allowed(null)).toBeNull();
+    });
+
+    it('lets the page change a score: the question that the browser asks first', async () => {
+        const res = await fetch(`${baseUrl}/matches/1/score`, {
+            method: 'OPTIONS',
+            headers: {
+                Origin: 'https://sportz-rho.vercel.app',
+                'Access-Control-Request-Method': 'PATCH',
+                'Access-Control-Request-Headers': 'content-type',
+            },
+        });
+        expect(res.status).toBe(204);
+        expect(res.headers.get('access-control-allow-origin')).toBe('https://sportz-rho.vercel.app');
+        expect(res.headers.get('access-control-allow-methods')).toContain('PATCH');
+        expect(res.headers.get('access-control-allow-headers')).toBe('content-type');
+    });
+
     describe('switches that empty a measure', () => {
         const visitor = { 'X-Forwarded-For': '198.51.100.40' };
 

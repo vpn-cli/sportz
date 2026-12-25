@@ -116,6 +116,46 @@ describe('WebSocket upgrade: one bad request harms nobody else', () => {
         expect(client.readyState).toBe(WebSocket.OPEN);
     });
 
+    describe('which pages can connect', () => {
+        const page = (origin) => connect({ origin });
+
+        afterEach(() => vi.unstubAllEnvs());
+
+        it.each([
+            'https://sportz-rho.vercel.app',
+            'http://localhost:3000',
+            'http://127.0.0.1:5173',
+        ])('accepts %s', async (origin) => {
+            await start();
+            expect((await page(origin)).readyState).toBe(WebSocket.OPEN);
+        });
+
+        it.each([
+            'https://example.com',
+            'https://sportz-rho.vercel.app.example.com',
+            'http://sportz-rho.vercel.app',
+            'http://localhost.example.com:3000',
+            'null',
+        ])('refuses %s', async (origin) => {
+            await start();
+            await expect(page(origin)).rejects.toThrow('403');
+        });
+
+        it('accepts a script, which sends no origin', async () => {
+            await start();
+            expect((await connect()).readyState).toBe(WebSocket.OPEN);
+        });
+
+        it('accepts more pages from ALLOWED_ORIGINS, also the preview pages of one team', async () => {
+            vi.stubEnv('ALLOWED_ORIGINS', 'https://sportz.example.org, https://sportz-*-my-team.vercel.app');
+            await start();
+            await page('https://sportz.example.org');
+            await page('https://sportz-git-main-my-team.vercel.app');
+            await expect(page('https://sportz-git-main-other-team.vercel.app')).rejects.toThrow('403');
+            await expect(page('https://sportz-x.example.com/-my-team.vercel.app')).rejects.toThrow('403');
+        });
+    });
+
     describe('highest number of open connections', () => {
         const from = (address) => connect({ headers: { 'x-forwarded-for': address } });
 
