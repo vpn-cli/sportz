@@ -255,6 +255,8 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173) in your browser.
 
+The development server answers only on your own PC. To test on a phone in your network, set `VITE_DEV_HOST="0.0.0.0"` for that time.
+
 ---
 
 ### Root Workspace Commands
