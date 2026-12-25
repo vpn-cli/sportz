@@ -115,4 +115,45 @@ describe('WebSocket upgrade: one bad request harms nobody else', () => {
         });
         expect(client.readyState).toBe(WebSocket.OPEN);
     });
+
+    describe('highest number of open connections', () => {
+        const from = (address) => connect({ headers: { 'x-forwarded-for': address } });
+
+        it('refuses a new connection when the server is full, and takes one again when a place is free', async () => {
+            await start({ maxConnections: 2, maxConnectionsPerAddress: 2 });
+            const first = await connect();
+            await connect();
+            await expect(connect()).rejects.toThrow('503');
+
+            first.close();
+            await vi.waitFor(() => connect());
+        });
+
+        it('one address cannot take all places', async () => {
+            await start({ maxConnections: 10, maxConnectionsPerAddress: 2, trustProxy: true });
+            await from('198.51.100.90');
+            await from('198.51.100.90');
+            await expect(from('198.51.100.90')).rejects.toThrow('503');
+            await from('198.51.100.91');
+        });
+
+        it('counts the many IPv6 addresses of one home as one address', async () => {
+            await start({ maxConnections: 10, maxConnectionsPerAddress: 1, trustProxy: true });
+            await from('2001:db8:1:2::5');
+            await expect(from('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).rejects.toThrow('503');
+            await from('2001:db8:1:3::5');
+        });
+
+        it('counts a connection that still waits for the protection service', async () => {
+            let deny;
+            const protect = () => new Promise((resolve) => { deny = () => resolve({ isDenied: () => true }); });
+            await start({ maxConnections: 1, wsArcjetClient: { protect }, trustProxy: true });
+            const waiting = from('198.51.100.92');
+            await vi.waitFor(() => expect(deny).toBeDefined());
+            await expect(from('198.51.100.93')).rejects.toThrow('503');
+
+            deny();
+            await expect(waiting).rejects.toThrow('403');
+        });
+    });
 });
