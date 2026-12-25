@@ -48,6 +48,11 @@ function broadcastToAll(wss, payload) {
     }
 }
 
+function refuseUpgrade(socket, status) {
+    socket.once('finish', () => socket.destroy());
+    socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
 function parsePositiveInteger(val) {
     if (typeof val === 'number') {
         return Number.isInteger(val) && val > 0 ? val : null;
@@ -280,8 +285,8 @@ export function attachWebSocketServer(server, {
     }
 
     if (activePub) {
-        activePub.on('ready', async () => {
-            await syncReactionDeltas({
+        activePub.on('ready', () => {
+            syncReactionDeltas({
                 localReactionDeltas,
                 activePub,
                 matchReactions,
@@ -292,7 +297,7 @@ export function attachWebSocketServer(server, {
                         counts: { ...corrected },
                     });
                 },
-            });
+            }).catch((err) => console.error('[Reaction Sync] Failed:', err.message));
         });
     }
 
@@ -870,10 +875,20 @@ export function attachWebSocketServer(server, {
 
     const wss = new WebSocketServer({ noServer: true, path: '/ws', maxPayload: 1024 * 1024 });
 
-    server.on('upgrade', async (req, socket, head) => {
-        const { pathname } = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    server.on('upgrade', (req, socket, head) => {
+        // Node takes its own listeners off this socket. Without one, a connection that breaks
+        // now throws an error that ends the whole process.
+        socket.on('error', () => socket.destroy());
 
-        if (pathname !== '/ws') {
+        acceptUpgrade(req, socket, head).catch((err) => {
+            console.error('[WebSocket] Upgrade failed:', err);
+            socket.destroy();
+        });
+    });
+
+    async function acceptUpgrade(req, socket, head) {
+        if (req.url.split('?')[0] !== '/ws') {
+            refuseUpgrade(socket, '404 Not Found');
             return;
         }
 
@@ -903,12 +918,7 @@ export function attachWebSocketServer(server, {
                 });
 
                 if (decision.isDenied?.()) {
-                    if (decision.reason?.isRateLimit?.()) {
-                        socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
-                    } else {
-                        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-                    }
-                    socket.destroy();
+                    refuseUpgrade(socket, decision.reason?.isRateLimit?.() ? '429 Too Many Requests' : '403 Forbidden');
                     return;
                 }
             } catch (e) {
@@ -921,8 +931,7 @@ export function attachWebSocketServer(server, {
                     logger: arcjetLogger,
                 });
                 if (process.env.NODE_ENV === 'production') {
-                    socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
-                    socket.destroy();
+                    refuseUpgrade(socket, '500 Internal Server Error');
                     return;
                 }
             }
@@ -931,9 +940,9 @@ export function attachWebSocketServer(server, {
         wss.handleUpgrade(req, socket, head, (ws) => {
             wss.emit('connection', ws, req);
         });
-    });
+    }
 
-    wss.on('connection', async (socket, req) => {
+    wss.on('connection', (socket) => {
         socket.isAlive = true;
         socket.on('pong', () => { socket.isAlive = true; });
 
@@ -942,7 +951,14 @@ export function attachWebSocketServer(server, {
         sendJson(socket, { type: 'welcome' });
 
         socket.on('message', (data) => {
-            handleMessage(socket, data);
+            handleMessage(socket, data).catch((err) => {
+                console.error('[WebSocket] Message failed:', err);
+                sendJson(socket, {
+                    type: 'error',
+                    code: 'server_error',
+                    message: 'Something went wrong. Please try again.',
+                });
+            });
         });
 
         socket.on('error', () => {
