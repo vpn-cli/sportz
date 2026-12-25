@@ -50,3 +50,27 @@ export const MAX_SCORE = 9999;
 
 // A full length line with all other fields has about 4 kB.
 export const MAX_BODY = '16kb';
+
+// For each address in ten seconds. An open page sends 2 requests, a running Auto-Sim 4 changes, and
+// a page opens one WebSocket. These work without Arcjet, which lets all through when it has a fault.
+const WINDOW_MS = 10_000;
+export const MAX_REQUESTS = 600;
+export const MAX_WRITES = 100;
+export const MAX_UPGRADES = 300;
+
+/** Counts calls for each address. Gives how many calls over the limit there are: 0 is fine. */
+export function createRateLimiter(max) {
+    let counts = new Map();
+    let endsAt = 0;
+    return (ip) => {
+        const now = Date.now();
+        if (now >= endsAt) {
+            counts = new Map();
+            endsAt = now + WINDOW_MS;
+        }
+        const address = addressKey(ip);
+        const count = (counts.get(address) || 0) + 1;
+        counts.set(address, count);
+        return Math.max(0, count - max);
+    };
+}

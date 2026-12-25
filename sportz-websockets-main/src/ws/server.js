@@ -18,10 +18,12 @@ import {
     MAX_CONNECTIONS_PER_ADDRESS,
     MAX_IGNORED_MESSAGES,
     MAX_MESSAGE_BYTES,
+    MAX_UPGRADES,
     MAX_WAITING_BYTES,
     MESSAGE_BURST,
     MESSAGES_PER_SECOND,
     addressKey,
+    createRateLimiter,
 } from "../limits.js";
 import {
     getMatchChannel,
@@ -202,6 +204,7 @@ export function attachWebSocketServer(server, {
     // A load test opens thousands of connections from one PC.
     maxConnections = isBenchmarkBypassEnabled() ? Infinity : MAX_CONNECTIONS,
     maxConnectionsPerAddress = MAX_CONNECTIONS_PER_ADDRESS,
+    maxUpgrades = MAX_UPGRADES,
     wsArcjetClient = wsArcjet,
     trustProxy = undefined,
     debugIp = undefined,
@@ -961,14 +964,15 @@ export function attachWebSocketServer(server, {
         });
     });
 
+    const countUpgrade = createRateLimiter(maxUpgrades);
     const openByAddress = new Map();
     let openConnections = 0;
 
     // Counts from the start of the upgrade, so that a connection that still waits counts too.
-    function takePlace(socket, clientIp) {
+    function takePlace(socket, clientIp, isLocal) {
         const address = addressKey(clientIp);
         const own = openByAddress.get(address) || 0;
-        const addressIsFull = own >= maxConnectionsPerAddress && !isLocalhostIp(clientIp, process.env, arcjetLogger);
+        const addressIsFull = own >= maxConnectionsPerAddress && !isLocal;
         if (openConnections >= maxConnections || addressIsFull) return false;
 
         openConnections++;
@@ -999,12 +1003,17 @@ export function attachWebSocketServer(server, {
             logger: arcjetLogger,
         });
 
-        if (!takePlace(socket, clientIp)) {
+        const isLocal = isLocalhostIp(clientIp, process.env, arcjetLogger);
+        if (!isLocal && countUpgrade(clientIp) > 0) {
+            refuseUpgrade(socket, '429 Too Many Requests');
+            return;
+        }
+        if (!takePlace(socket, clientIp, isLocal)) {
             refuseUpgrade(socket, '503 Service Unavailable');
             return;
         }
 
-        if (wsArcjetClient && !isLocalhostIp(clientIp, process.env, arcjetLogger)) {
+        if (wsArcjetClient && !isLocal) {
             try {
                 const protectOptions = buildProtectOptions(clientIp, arcjetLogger);
                 const decision = await wsArcjetClient.protect(req, protectOptions);

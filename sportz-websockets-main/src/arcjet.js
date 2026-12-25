@@ -1,5 +1,7 @@
 import net from 'node:net';
 import arcjet, { detectBot, shield, slidingWindow } from "@arcjet/node";
+import { hasAdminKey } from './admin-key.js';
+import { MAX_REQUESTS, MAX_WRITES, createRateLimiter } from './limits.js';
 
 const arcjetKey = process.env.ARCJET_KEY;
 
@@ -67,17 +69,21 @@ if (isBenchmarkBypassRequested(process.env) && process.env.NODE_ENV === 'product
     );
 }
 
-if (!arcjetKey) {
-    console.warn("⚠️ [Arcjet] ARCJET_KEY is missing. Security middleware will run in bypass mode.");
-} else {
+if (process.env.NODE_ENV === 'production' && (!arcjetKey || arcjetMode !== 'LIVE')) {
+    const reason = arcjetKey
+        ? `the mode is ${arcjetMode} (ARCJET_ENV=${process.env.ARCJET_ENV || 'unset'}, ARCJET_MODE=${process.env.ARCJET_MODE || 'unset'})`
+        : 'ARCJET_KEY is missing';
+    console.error(
+        `🚨 [Arcjet] Arcjet blocks no requests: ${reason}. Only the server's own limits work. Set ARCJET_KEY and ARCJET_MODE=LIVE.`
+    );
+} else if (!arcjetKey) {
+    console.warn("⚠️ [Arcjet] ARCJET_KEY is missing. Only the server's own limits work.");
+}
+
+if (arcjetKey) {
     console.info(
         `🛡️ [Arcjet] Configured (mode=${arcjetMode}, trustProxy=${isTrustProxyEnabled()}, nodeEnv=${process.env.NODE_ENV || 'unset'}, arcjetEnv=${process.env.ARCJET_ENV || 'unset'}, keyConfigured=true)`
     );
-    if (process.env.NODE_ENV === 'production' && arcjetMode !== 'LIVE') {
-        console.warn(
-            `⚠️ [Arcjet] Running in ${arcjetMode} mode while NODE_ENV=production (ARCJET_ENV=${process.env.ARCJET_ENV || 'unset'}, ARCJET_MODE=${process.env.ARCJET_MODE || 'unset'}). Requests will NOT be blocked!`
-        );
-    }
 }
 
 export function normalizeIp(ip) {
@@ -357,6 +363,9 @@ export function securityMiddleware({
     env = process.env,
     logger = console,
 } = {}) {
+    const countRequest = createRateLimiter(MAX_REQUESTS);
+    const countWrite = createRateLimiter(MAX_WRITES);
+
     return async (req, res, next) => {
         const effectiveTrustProxy = trustProxy !== undefined ? trustProxy : isTrustProxyEnabled(env);
         const clientIp = getClientIp(req, effectiveTrustProxy);
@@ -370,12 +379,19 @@ export function securityMiddleware({
             logger,
         });
 
-        if (!client) return next();
-
-        // Bypass Arcjet rate limiting for local development and seed workers
-        if (isLocalhostIp(clientIp, env, logger)) {
+        // Local development, and the owner's own tools (seeder, live feed)
+        if (isLocalhostIp(clientIp, env, logger) || hasAdminKey(req)) {
             return next();
         }
+
+        const isWrite = req.method !== 'GET' && req.method !== 'HEAD';
+        const over = countRequest(clientIp) || (isWrite ? countWrite(clientIp) : 0);
+        if (over > 0) {
+            if (over === 1) logger.warn(`🛑 [Limits] Too many requests from ${clientIp}. More are refused for some seconds.`);
+            return res.status(429).json({ error: 'Too many requests.' });
+        }
+
+        if (!client) return next();
 
         try {
             const protectOptions = buildProtectOptions(clientIp, logger);

@@ -41,7 +41,7 @@ services:
       - TRUST_PROXY=true
       - DATABASE_URL=${DATABASE_URL}
       - ARCJET_KEY=${ARCJET_KEY}
-      - ARCJET_ENV=${ARCJET_ENV:-development}
+      - ARCJET_ENV=${ARCJET_ENV:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
     depends_on:
@@ -67,7 +67,7 @@ services:
       - TRUST_PROXY=true
       - DATABASE_URL=${DATABASE_URL}
       - ARCJET_KEY=${ARCJET_KEY}
-      - ARCJET_ENV=${ARCJET_ENV:-development}
+      - ARCJET_ENV=${ARCJET_ENV:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
     depends_on:
