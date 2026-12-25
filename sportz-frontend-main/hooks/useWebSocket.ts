@@ -163,6 +163,20 @@ export const useWebSocket = (
                 }
               }
             }
+          } else if (data?.type === 'snapshot' && Array.isArray(data?.recentCommentary)) {
+            // The missed events will not come: continue from the newest one in the snapshot
+            const matchId = String(data.matchId);
+            const seen = seenSeqsByMatch.current.get(matchId) ?? new Set<number>();
+            seenSeqsByMatch.current.set(matchId, seen);
+            for (const ev of data.recentCommentary) {
+              const seq = Number(ev.sequence ?? ev.seq);
+              if (seq > 0) {
+                seen.add(seq);
+                if (seq > (lastSeenSeqByMatch.current.get(matchId) || 0)) {
+                  lastSeenSeqByMatch.current.set(matchId, seq);
+                }
+              }
+            }
           }
 
           onMessageRef.current?.(data);

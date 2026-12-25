@@ -95,6 +95,24 @@ export const useMatchData = (): UseMatchData => {
         });
         break;
       }
+      case "snapshot": {
+        const { match, recentCommentary } = msg;
+        if (match) {
+          setMatches((prevMatches) =>
+            // eslint-disable-next-line eqeqeq
+            prevMatches.map((m) => (m.id == msg.matchId ? { ...m, ...match } : m))
+          );
+        }
+        // eslint-disable-next-line eqeqeq
+        if (latestMatchIdRef.current != null && msg.matchId == latestMatchIdRef.current) {
+          const newest = recentCommentary[recentCommentary.length - 1]?.sequence ?? 0;
+          setCommentary((prev) => [
+            ...prev.filter((item) => (item.sequence ?? 0) > newest),
+            ...[...recentCommentary].reverse(),
+          ]);
+        }
+        break;
+      }
       case "reaction_snapshot": {
         // eslint-disable-next-line eqeqeq
         if (latestMatchIdRef.current != null && msg.matchId == latestMatchIdRef.current) {
