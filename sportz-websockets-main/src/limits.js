@@ -34,3 +34,19 @@ export const HIGHEST_MATCH_ID_MS = 2000;
 
 // A phone that comes back gets at most 200 missed events, about 0.4 MB.
 export const MAX_WAITING_BYTES = 1024 * 1024;
+
+// Real team names have up to 25 characters, and real lines up to 100. The Auto-Sim of the page adds
+// a word to a team name for the actor. The input field of the page also stops at MAX_LINE.
+export const MAX_LINE = 500;
+export const MAX_NAME = 100;
+export const MAX_ACTOR = MAX_NAME + 50;
+export const MAX_WORD = 50;
+export const MAX_SOURCE = 200;
+export const MAX_TAGS = 20;
+export const MAX_MINUTE = 1000;
+
+// The Auto-Sim needs hours for this.
+export const MAX_SCORE = 9999;
+
+// A full length line with all other fields has about 4 kB.
+export const MAX_BODY = '16kb';

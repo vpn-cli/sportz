@@ -247,6 +247,7 @@ export const EventSimulatorModal: React.FC<EventSimulatorModalProps> = ({
                     type="text"
                     value={customMessage}
                     onChange={(e) => setCustomMessage(e.target.value)}
+                    maxLength={500}
                     placeholder="e.g. Stunning save by the goalkeeper!"
                     className="flex-1 p-2.5 text-sm bg-gray-50 border-2 border-black rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-brand-blue"
                   />

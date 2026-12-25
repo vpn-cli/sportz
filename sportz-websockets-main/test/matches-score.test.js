@@ -130,4 +130,35 @@ describe('PATCH /matches/:id/score live simulation resilience', () => {
     expect(res.status).toBe(409);
     expect(broadcastSpy).not.toHaveBeenCalled();
   });
+
+  describe('highest score', () => {
+    async function patchScore(stored, body) {
+      storedMatch = { id: 280, status: 'live', ...stored };
+      const res = await fetch(`${baseUrl}/matches/280/score`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    }
+
+    it('takes 9999, and tells the visitor why a higher score is refused', async () => {
+      const stored = { homeScore: 9998, awayScore: 0 };
+      expect((await patchScore(stored, { homeScore: 9999, awayScore: 0 })).status).toBe(200);
+
+      updateSets.length = 0;
+      expect(await patchScore({ ...stored, status: 'scheduled' }, { homeScore: 10_000, awayScore: 0 })).toEqual({
+        status: 400,
+        body: { error: 'The highest score is 9999.' },
+      });
+      expect(updateSets).toEqual([]);
+    });
+
+    it('a match that already has a higher score stays usable, but its score cannot grow', async () => {
+      const stored = { homeScore: 50_000, awayScore: 3 };
+      expect((await patchScore(stored, { homeScore: 50_000, awayScore: 4 })).status).toBe(200);
+      expect((await patchScore(stored, { homeScore: 2, awayScore: 3 })).status).toBe(200);
+      expect((await patchScore(stored, { homeScore: 50_001, awayScore: 3 })).status).toBe(400);
+    });
+  });
 });
