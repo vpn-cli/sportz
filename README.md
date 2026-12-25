@@ -224,7 +224,7 @@ npm run db:migrate
 npm run dev
 ```
 
-**Demo events.** With `DEMO_EVENTS=true` the server keeps two invented matches live for each sport. Every 6 seconds, each of them that someone has open gets one event, with its score, until the match ends after about 4 to 6 minutes. Then a new match takes its place. While nobody has the site open, it does not use the database. Matches from football-data.org are never changed. Seeded matches that are past their end time are marked as finished. It is off unless you set it.
+**Demo events.** With `DEMO_EVENTS=true` the server keeps two invented matches live for each sport. Every 6 seconds, each of them that someone has open gets one event, with its score, until the match ends after about 4 to 6 minutes. Then a new match takes its place. While nobody has the site open, it does not use the database. Matches from football-data.org are never changed. Seeded matches that are past their end time, or have no end time and are older than two hours, are marked as finished. It is off unless you set it.
 
 #### 2. Frontend Service (`sportz-frontend-main`)
 

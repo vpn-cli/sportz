@@ -102,6 +102,16 @@ describe('Demo events', () => {
             expect((await matchById(running.id)).status).toBe('live');
             expect((await matchById(real.id)).status).toBe('live');
         });
+
+        it('finishes an old match without an end time, but not a new one', async () => {
+            const old = await addMatch({ createdAt: new Date(Date.now() - 3 * HOUR) });
+            const recent = await addMatch({});
+
+            await createDemoEvents({ db, hub: hubWith() }).refreshMatches();
+
+            expect((await matchById(old.id)).status).toBe('finished');
+            expect((await matchById(recent.id)).status).toBe('live');
+        });
     });
 
     describe('playing a match', () => {
