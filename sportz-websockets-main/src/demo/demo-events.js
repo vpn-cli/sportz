@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { matches, commentary } from '../db/schema.js';
 import { ingestEvent } from '../ingestor/ingest-service.js';
 import { DEMO_TEAMS, nextDemoEvent } from './demo-match.js';
@@ -6,6 +6,7 @@ import { DEMO_TEAMS, nextDemoEvent } from './demo-match.js';
 export const DEMO_PROVIDER = 'demo';
 const LIVE_PER_SPORT = 2;
 const REFRESH_EVERY_MS = 60_000;
+const MATCH_LENGTH_MS = 2 * 3600 * 1000;
 const REFRESH_LOCK = 0x5b047; // any number that nothing else locks
 
 // The sport check matters: the public API lets a visitor make a "demo" match of any sport.
@@ -27,10 +28,15 @@ export function createDemoEvents({ db, hub, intervalMs = 6000 }) {
 
     // Finishes old matches from the seeder, and makes new demo matches for finished ones.
     async function refreshMatches() {
+        const now = Date.now();
+        const isOver = or(
+            lt(matches.endTime, new Date(now)),
+            and(isNull(matches.endTime), lt(matches.createdAt, new Date(now - MATCH_LENGTH_MS))),
+        );
         await db
             .update(matches)
             .set({ status: 'finished' })
-            .where(and(eq(matches.status, 'live'), isNull(matches.provider), lt(matches.endTime, new Date())));
+            .where(and(eq(matches.status, 'live'), isNull(matches.provider), isOver));
 
         const created = await db.transaction(async (tx) => {
             // Two servers on one database: the second one waits, then finds nothing to add.
@@ -95,7 +101,7 @@ export function createDemoEvents({ db, hub, intervalMs = 6000 }) {
 // The matches to add so that each sport has LIVE_PER_SPORT live ones. A team plays one match at a time.
 function newMatches(live) {
     const startTime = new Date();
-    const endTime = new Date(startTime.getTime() + 2 * 3600 * 1000);
+    const endTime = new Date(startTime.getTime() + MATCH_LENGTH_MS);
 
     return Object.entries(DEMO_TEAMS).flatMap(([sport, teams]) => {
         const playing = live.filter((match) => match.sport === sport);
