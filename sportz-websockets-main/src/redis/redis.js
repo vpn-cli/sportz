@@ -16,6 +16,12 @@ export function getMatchReactionsKey(matchId) {
     return `sportz:match:${matchId}:reactions`;
 }
 
+// The address without the user name and the password in it.
+function redisHost(redisUrl) {
+    const host = URL.canParse(redisUrl) && new URL(redisUrl).host;
+    return host || 'the address in REDIS_URL';
+}
+
 /**
  * Initializes Redis connection for Pub/Sub and Reaction storage.
  * If redisUrl is not supplied or fails, degrades gracefully to in-memory.
@@ -88,7 +94,7 @@ export async function initRedis({ redisUrl = process.env.REDIS_URL, retryCount =
 
         isInitialized = true;
         redisAvailable = true;
-        console.log(`✅ [Redis] Connected to Redis Pub/Sub: ${redisUrl}`);
+        console.log(`✅ [Redis] Connected to Redis Pub/Sub: ${redisHost(redisUrl)}`);
         return { enabled: true, pubClient, subClient };
     } catch (err) {
         console.warn(`⚠️ [Redis] Connection failed (${err.message}). Falling back to local in-memory pub/sub.`);
