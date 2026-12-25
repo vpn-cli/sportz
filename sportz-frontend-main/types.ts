@@ -108,6 +108,15 @@ export interface WSMessageReactionSnapshot {
   counts: ReactionCounts;
 }
 
+// Sent instead of a replay when the client missed more than 200 events.
+export interface WSMessageSnapshot {
+  type: 'snapshot';
+  matchId: string | number;
+  reason: string;
+  match?: Match | null;
+  recentCommentary: Commentary[]; // oldest first
+}
+
 export interface WSMessageClientReplayStarted {
   type: 'client_replay_started';
   matchId: string | number;
@@ -150,5 +159,6 @@ export type WSMessage =
   | WSMessageUnsubscribedAll
   | WSMessageReactionBroadcast
   | WSMessageReactionSnapshot
+  | WSMessageSnapshot
   | WSMessageClientReplayStarted
   | WSMessageClientReplayCompleted;
