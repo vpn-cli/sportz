@@ -212,6 +212,7 @@ PORT=8000
 HOST="0.0.0.0"
 ARCJET_KEY="your_arcjet_key_here" # Optional in development
 ARCJET_ENV="development"
+DEMO_EVENTS="true" # Optional: invented matches that play while someone watches
 ```
 
 Push database migrations and start the server:
@@ -219,9 +220,11 @@ Push database migrations and start the server:
 # Push schema or run migration to Neon PostgreSQL
 npm run db:migrate
 
-# Start server (automatically launches background match seeder)
+# Start server
 npm run dev
 ```
+
+**Demo events.** With `DEMO_EVENTS=true` the server keeps two invented matches live for each sport. Every 6 seconds, each of them that someone has open gets one event, with its score, until the match ends after about 4 to 6 minutes. Then a new match takes its place. While nobody has the site open, it does not use the database. Matches from football-data.org are never changed. Seeded matches that are past their end time are marked as finished. It is off unless you set it.
 
 #### 2. Frontend Service (`sportz-frontend-main`)
 
