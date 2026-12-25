@@ -64,7 +64,7 @@ export async function runLiveIngest({
                     apiUrl,
                 });
                 const localMatchId = localMatch?.id || match.id;
-                const events = mapProviderMatchToEvents(match, localMatchId);
+                const events = mapProviderMatchToEvents(match, localMatchId, localMatch);
 
                 for (const ev of events) {
                     if (db) {

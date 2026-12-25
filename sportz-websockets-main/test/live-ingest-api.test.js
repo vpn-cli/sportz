@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import express from 'express';
 import http from 'http';
-import { eq } from 'drizzle-orm';
+import { eq, asc } from 'drizzle-orm';
 import { db } from '../src/db/db.js';
 import { matches, commentary } from '../src/db/schema.js';
 import { matchRouter } from '../src/routes/matches.js';
@@ -50,6 +50,15 @@ describe('Live ingest from football-data.org through the HTTP API', () => {
         return row;
     }
 
+    async function storedCommentary() {
+        const match = await storedMatch();
+        return db
+            .select()
+            .from(commentary)
+            .where(eq(commentary.matchId, match.id))
+            .orderBy(asc(commentary.sequence));
+    }
+
     // One poll of the provider. The free tier sends no `minute`.
     async function poll({ home, away, lastUpdated }) {
         const body = {
@@ -80,5 +89,19 @@ describe('Live ingest from football-data.org through the HTTP API', () => {
             expect.any(Number),
             expect.objectContaining({ homeScore: 1, awayScore: 0 })
         );
+    });
+
+    it('adds one line for a goal, and none for polls where only lastUpdated changed', async () => {
+        await poll({ home: 0, away: 0, lastUpdated: '2026-12-25T15:00:00Z' });
+        await poll({ home: 0, away: 0, lastUpdated: '2026-12-25T15:10:00Z' });
+        await poll({ home: 1, away: 0, lastUpdated: '2026-12-25T15:20:00Z' });
+        await poll({ home: 1, away: 0, lastUpdated: '2026-12-25T15:21:00Z' });
+
+        const lines = await storedCommentary();
+        expect(lines.map((line) => line.message)).toEqual([
+            '[Event-based] SCORE UPDATE: Arsenal 1 - 0 Chelsea.',
+        ]);
+        expect(lines[0].minute).toBeNull();
+        expect(broadcastScoreUpdate).toHaveBeenCalledTimes(1);
     });
 });
