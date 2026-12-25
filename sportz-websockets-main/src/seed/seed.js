@@ -1,5 +1,6 @@
 import "dotenv/config";
 import fs from "fs/promises";
+import { adminHeaders } from "../admin-key.js";
 
 const DELAY_MS = Number.parseInt(process.env.DELAY_MS || "20", 10);
 const NEW_MATCH_DELAY_MIN_MS = 0;
@@ -44,7 +45,7 @@ async function loadSeedData() {
 }
 
 async function fetchMatches(limit = 100) {
-    const response = await fetch(`${API_URL}/matches?limit=${limit}`);
+    const response = await fetch(`${API_URL}/matches?limit=${limit}`, { headers: adminHeaders() });
     if (!response.ok) {
         throw new Error(`Failed to fetch matches: ${response.status}`);
     }
@@ -111,7 +112,7 @@ async function createMatch(seedMatch) {
 
     const response = await fetch(`${API_URL}/matches`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: adminHeaders(),
         body: JSON.stringify({
             sport: seedMatch.sport,
             homeTeam: seedMatch.homeTeam,
@@ -122,6 +123,9 @@ async function createMatch(seedMatch) {
             awayScore: seedMatch.awayScore ?? 0,
         }),
     });
+    if (response.status === 403) {
+        throw new Error("The server refused to make a match: set the same ADMIN_API_KEY here and on the server.");
+    }
     if (!response.ok) {
         throw new Error(`Failed to create match: ${response.status}`);
     }
@@ -160,7 +164,7 @@ async function insertCommentary(matchId, entry) {
 
     const response = await fetch(`${API_URL}/matches/${matchId}/commentary`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: adminHeaders(),
         // NOTE: Avoid sending nulls; the API expects missing optional fields.
         // body: JSON.stringify({
         //   minute: entry.minute ?? null,

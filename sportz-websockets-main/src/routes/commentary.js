@@ -5,8 +5,12 @@ import { createCommentarySchema, listCommentaryQuerySchema } from "../validation
 import { db, withDbRetry, handleDbError } from "../db/db.js";
 import { commentary } from "../db/schema.js";
 import { ingestEvent } from "../ingestor/ingest-service.js";
+import { hasAdminKey, refuseWithoutAdminKey } from "../admin-key.js";
 
 const MAX_LIMIT = 100;
+
+// These change the match itself or name its source. The page never sends them.
+const ADMIN_FIELDS = ['status', 'score', 'provider', 'providerEventId', 'metadata'];
 
 export const commentaryRouter = Router({ mergeParams: true });
 
@@ -56,6 +60,10 @@ commentaryRouter.post('/', async (req, res) => {
 
     if (!bodyResult.success) {
         return res.status(400).json({ error: 'Invalid commentary payload.', details: bodyResult.error.issues });
+    }
+
+    if (ADMIN_FIELDS.some((field) => bodyResult.data[field] !== undefined) && !hasAdminKey(req)) {
+        return refuseWithoutAdminKey(res);
     }
 
     try {

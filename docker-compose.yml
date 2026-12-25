@@ -43,6 +43,7 @@ services:
       - ARCJET_KEY=${ARCJET_KEY}
       - ARCJET_ENV=${ARCJET_ENV:-development}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
     depends_on:
       redis:
         condition: service_healthy
@@ -68,6 +69,7 @@ services:
       - ARCJET_KEY=${ARCJET_KEY}
       - ARCJET_ENV=${ARCJET_ENV:-development}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
     depends_on:
       redis:
         condition: service_healthy
@@ -114,6 +116,7 @@ services:
     command: ["npm", "run", "seed"]
     environment:
       - API_URL=http://loadbalancer:80
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
       - DATABASE_URL=${DATABASE_URL}
       - DELAY_MS=${DELAY_MS:-500}
     depends_on:
@@ -128,6 +131,7 @@ services:
     command: ["npm", "run", "ingest"]
     environment:
       - API_URL=http://loadbalancer:80
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
       - DATABASE_URL=${DATABASE_URL}
       - REDIS_URL=redis://redis:6379
       - DATA_SOURCE=${DATA_SOURCE:-simulated}

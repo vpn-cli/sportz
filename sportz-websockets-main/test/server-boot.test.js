@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import http from 'http';
 
-const { pool, warmups, demoStarts, loopMonitor } = vi.hoisted(() => {
+const { pool, warmups, demoStarts, started, loopMonitor } = vi.hoisted(() => {
     // Stand-in for perf_hooks' histogram: reset() empties it, as the real one does.
     const loopMonitor = {
         lagNs: 0,
@@ -16,6 +16,7 @@ const { pool, warmups, demoStarts, loopMonitor } = vi.hoisted(() => {
         pool: { name: 'the app pool' },
         warmups: [],
         demoStarts: [],
+        started: [],
         loopMonitor,
     };
 });
@@ -31,6 +32,10 @@ vi.mock('../src/db/db.js', () => ({
     warmupDatabase: async (...args) => { warmups.push(args); },
     withDbRetry: (fn) => fn(),
     handleDbError: (res) => res.status(500).end(),
+}));
+vi.mock('child_process', async (importOriginal) => ({
+    ...(await importOriginal()),
+    spawn: (command, args, options) => { started.push({ args, env: options.env }); },
 }));
 vi.mock('../src/demo/demo-events.js', () => ({
     createDemoEvents: ({ hub }) => ({ start: () => demoStarts.push(hub) }),
@@ -75,6 +80,28 @@ describe('Server start (src/index.js)', () => {
         await stopServer(await startServer({ DEMO_EVENTS: 'true' }));
         expect(demoStarts).toEqual([expect.objectContaining({ matchSubscribers: expect.any(Map) })]);
     }, 60000);
+
+    describe('seeder started by the server', () => {
+        const adminKeyOfSeeder = async (env) => {
+            started.length = 0;
+            await stopServer(await startServer({ AUTO_SEED: 'true', ...env }));
+            await vi.waitFor(() => expect(started).toHaveLength(1));
+            expect(started[0].args).toEqual(['src/seed/seed.js']);
+            expect(started[0].env.ADMIN_API_KEY).toBe(process.env.ADMIN_API_KEY);
+            return process.env.ADMIN_API_KEY;
+        };
+
+        it('gets the key of the server', async () => {
+            expect(await adminKeyOfSeeder({ ADMIN_API_KEY: 'key-of-the-owner' })).toBe('key-of-the-owner');
+        }, 60000);
+
+        it('gets a new random key when the server has none, so that it works without any setting', async () => {
+            const first = await adminKeyOfSeeder({ ADMIN_API_KEY: '' });
+            const second = await adminKeyOfSeeder({ ADMIN_API_KEY: '' });
+            expect(first).toMatch(/^[0-9a-f]{64}$/);
+            expect(second).not.toBe(first);
+        }, 60000);
+    });
 
     describe('GET /event-loop-stats', () => {
         const stats = async (query = '') => (await fetch(`${baseUrl}/event-loop-stats${query}`)).json();

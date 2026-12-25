@@ -19,6 +19,7 @@ describe('Live ingest from football-data.org through the HTTP API', () => {
     beforeEach(async () => {
         providerMatchId = Date.now();
         broadcastScoreUpdate = vi.fn();
+        vi.stubEnv('ADMIN_API_KEY', 'key-of-the-live-feed');
 
         const app = express();
         app.use(express.json());
@@ -33,6 +34,7 @@ describe('Live ingest from football-data.org through the HTTP API', () => {
 
     afterEach(async () => {
         vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
         await new Promise((resolve) => server.close(resolve));
 
         const match = await storedMatch();
