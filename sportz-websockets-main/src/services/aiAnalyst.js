@@ -1,5 +1,5 @@
-import { GoogleGenAI } from '@google/genai';
-import { AI_PAUSE_MS, MAX_AI_CALLS_PER_DAY, MAX_KEPT_AI_ANSWERS } from '../limits.js';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { AI_PAUSE_MS, AI_TIMEOUT_MS, AI_WAIT_MS, MAX_AI_CALLS_PER_DAY, MAX_KEPT_AI_ANSWERS } from '../limits.js';
 
 /**
  * Fallback deterministic tactical analysis when GEMINI_API_KEY is not configured or network call fails.
@@ -73,7 +73,7 @@ function generateDeterministicInsights(match, commentaryList) {
   };
 }
 
-// Match id -> { version, askedAt, answer (a promise), failed }
+// Match id -> { version, question (a promise), endedAt, answer }. Without endedAt, Gemini is still writing.
 const keptAnswers = new Map();
 let today = '';
 let callsToday = 0;
@@ -89,8 +89,27 @@ function mayAskToday() {
   return true;
 }
 
+function askAndKeep(match, commentaryList, version) {
+  const kept = { version, question: null, endedAt: null, answer: null };
+  kept.question = askGemini(match, commentaryList).then((answer) => {
+    kept.answer = answer;
+    kept.endedAt = Date.now();
+  });
+  keptAnswers.delete(match.id);
+  keptAnswers.set(match.id, kept);
+  if (keptAnswers.size > MAX_KEPT_AI_ANSWERS) keptAnswers.delete(keptAnswers.keys().next().value);
+  return kept;
+}
+
+async function waitAtMost(question, ms) {
+  let timer;
+  await Promise.race([question, new Promise((resolve) => { timer = setTimeout(resolve, ms); })]);
+  clearTimeout(timer);
+}
+
 /**
  * Gives the analysis of a match: a kept answer of Gemini, a new one, or the simple analysis.
+ * With waitingForGemini, the answer of Gemini is still on its way: ask again to get it.
  */
 export async function generateMatchInsights(match, commentaryList) {
   if (!process.env.GEMINI_API_KEY) {
@@ -99,21 +118,20 @@ export async function generateMatchInsights(match, commentaryList) {
 
   const version = [match.lastSeq, match.homeScore, match.awayScore, match.status].join(':');
   let kept = keptAnswers.get(match.id);
-  const isCurrent = kept?.version === version && !kept.failed;
-  const isRecent = kept && Date.now() - kept.askedAt < AI_PAUSE_MS;
+  const isWriting = kept && !kept.endedAt;
+  const isCurrent = kept?.version === version && kept.answer;
+  const isRecent = kept && Date.now() - kept.endedAt < AI_PAUSE_MS;
 
-  if (!isCurrent && !isRecent) {
+  if (!isWriting && !isCurrent && !isRecent) {
     if (!mayAskToday()) return generateDeterministicInsights(match, commentaryList);
-
-    kept = { version, askedAt: Date.now(), answer: askGemini(match, commentaryList), failed: false };
-    keptAnswers.delete(match.id);
-    keptAnswers.set(match.id, kept);
-    if (keptAnswers.size > MAX_KEPT_AI_ANSWERS) keptAnswers.delete(keptAnswers.keys().next().value);
+    kept = askAndKeep(match, commentaryList, version);
   }
 
-  const answer = await kept.answer;
-  if (!answer) kept.failed = true;
-  return answer ?? generateDeterministicInsights(match, commentaryList);
+  if (!kept.endedAt) await waitAtMost(kept.question, AI_WAIT_MS);
+  if (kept.answer) return kept.answer;
+
+  const simple = generateDeterministicInsights(match, commentaryList);
+  return kept.endedAt ? simple : { ...simple, waitingForGemini: true };
 }
 
 /**
@@ -163,6 +181,8 @@ Output a strictly conforming JSON object with this exact structure:
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        httpOptions: { timeout: AI_TIMEOUT_MS },
         systemInstruction: 'You are an elite sports tactical analyst (Opta / ESPN style). Output ONLY valid, parseable JSON conforming strictly to the requested schema. Never output markdown code fences, raw text, or JSX.'
       }
     });
