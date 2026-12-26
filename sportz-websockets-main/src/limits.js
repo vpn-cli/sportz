@@ -81,7 +81,11 @@ export function createRateLimiter(max) {
 }
 
 // Gemini costs money. A match keeps its answer until it changes. For a match that changes all the
-// time, a new question goes out once a minute at most. Without Gemini, the page shows a simple analysis.
+// time, a new question goes out a minute after the last answer. Without Gemini, the page shows a simple analysis.
 export const AI_PAUSE_MS = 60_000;
+// Gemini often needs one or two minutes. A visitor waits this long, then gets the simple analysis first.
+export const AI_WAIT_MS = 4_000;
+// The slowest answer seen took 129 seconds.
+export const AI_TIMEOUT_MS = 180_000;
 export const MAX_AI_CALLS_PER_DAY = setting('MAX_AI_CALLS_PER_DAY', 200);
 export const MAX_KEPT_AI_ANSWERS = 500;
