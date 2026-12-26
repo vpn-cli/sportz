@@ -144,6 +144,8 @@ export interface AiInsights {
   standoutPlayers: string[];
   predictedOutcome: string;
   generatedBy?: string;
+  /** This is the simple analysis, and Gemini is still writing: ask again to get its text */
+  waitingForGemini?: boolean;
 }
 
 export type WSMessage =

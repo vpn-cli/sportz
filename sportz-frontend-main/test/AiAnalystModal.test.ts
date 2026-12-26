@@ -65,3 +65,104 @@ describe('AI Analyst window: who wrote the text', () => {
     expect(text).toContain('Ada (Bears)');
   });
 });
+
+describe('AI Analyst window: when Gemini is slow', () => {
+  const simple = insights({ summary: 'Simple text.', generatedBy: 'deterministic-fallback' });
+  const early = { data: { ...simple, waitingForGemini: true } };
+  const late = { data: insights({ summary: 'Text of Gemini.', generatedBy: 'gemini-3.8-flash' }) };
+  const ask = vi.mocked(fetchAiMatchInsights);
+
+  const show = (props = {}) => act(async () =>
+    root.render(createElement(AiAnalystModal, { isOpen: true, onClose: () => {}, match, ...props })));
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const text = () => document.body.textContent;
+
+  beforeEach(() => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.useFakeTimers();
+    ask.mockReset();
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+  });
+
+  it('shows the simple analysis first, and the text of Gemini when it is there', async () => {
+    ask.mockResolvedValueOnce(early).mockResolvedValueOnce(early).mockResolvedValue(late);
+    await show();
+    expect(text()).toContain('Simple text.');
+    expect(text()).toContain('Simple analysis, not AI');
+    expect(text()).toContain('Gemini is still writing');
+    expect(text()).not.toContain('not available right now');
+
+    await pass(3000);
+    expect(text()).toContain('Simple text.');
+    await pass(3000);
+    expect(text()).toContain('Text of Gemini.');
+    expect(text()).toContain('Gemini 3.8 Flash');
+    expect(text()).not.toMatch(/Simple|still writing/);
+
+    await pass(60_000);
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the simple analysis on the page while it asks again', async () => {
+    ask.mockResolvedValueOnce(early).mockReturnValue(new Promise(() => {}));
+    await show();
+    await pass(3000);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(text()).toContain('Simple text.');
+    expect(text()).not.toContain('Synthesizing');
+  });
+
+  it('says that Gemini is not available when it fails late, and stops asking', async () => {
+    ask.mockResolvedValueOnce(early).mockResolvedValue({ data: simple });
+    await show();
+    await pass(3000);
+    expect(text()).toContain('Gemini is not available right now');
+    await pass(60_000);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again after a short network fault, without an error on the page', async () => {
+    ask.mockResolvedValueOnce(early).mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue(late);
+    await show();
+    await pass(3000);
+    expect(text()).toContain('Simple text.');
+    expect(text()).not.toContain('Failed');
+    await pass(3000);
+    expect(text()).toContain('Text of Gemini.');
+  });
+
+  it('stops asking when the window closes', async () => {
+    ask.mockResolvedValue(early);
+    await show();
+    await show({ isOpen: false });
+    await pass(60_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show the late answer of another match', async () => {
+    let answerFirst: (value: typeof late) => void = () => {};
+    ask.mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve; }))
+      .mockResolvedValue({ data: insights({ summary: 'Text of match 8.' }) });
+    await show();
+    await show({ match: { ...match, id: 8 } });
+    await act(async () => answerFirst(late));
+    expect(text()).toContain('Text of match 8.');
+    expect(text()).not.toContain('Text of Gemini.');
+  });
+
+  it('Refresh Analysis asks at once, and only one row of questions goes on', async () => {
+    ask.mockResolvedValue(early);
+    await show();
+    const refresh = [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Refresh'));
+    await act(async () => refresh!.click());
+    expect(ask).toHaveBeenCalledTimes(2);
+    await pass(3000);
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+});
