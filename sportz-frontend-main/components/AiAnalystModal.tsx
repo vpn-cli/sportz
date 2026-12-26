@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { fetchAiMatchInsights } from '../services/api';
 import { AiInsights, Match } from '../types';
 
+const ASK_AGAIN_MS = 3000;
+
 interface AiAnalystModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -16,29 +18,43 @@ export const AiAnalystModal: React.FC<AiAnalystModalProps> = ({
   const [insights, setInsights] = useState<AiInsights | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const loadInsights = async () => {
-    if (!match) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAiMatchInsights(match.id);
-      setInsights(res.data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate tactical analysis.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const [refreshes, setRefreshes] = useState(0);
+  const refresh = () => setRefreshes((count) => count + 1);
 
   useEffect(() => {
-    if (isOpen && match) {
-      loadInsights();
-    } else {
+    setError(null);
+    if (!isOpen || !match) {
       setInsights(null);
-      setError(null);
+      return;
     }
-  }, [isOpen, match?.id]);
+
+    let isStopped = false;
+    let hasAnswer = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const ask = async () => {
+      try {
+        const { data } = await fetchAiMatchInsights(match.id);
+        if (isStopped) return;
+        hasAnswer = true;
+        setInsights(data);
+        if (data.waitingForGemini) timer = setTimeout(ask, ASK_AGAIN_MS);
+      } catch (err) {
+        if (isStopped) return;
+        if (hasAnswer) timer = setTimeout(ask, ASK_AGAIN_MS);
+        else setError(err instanceof Error ? err.message : 'Failed to generate tactical analysis.');
+      }
+      setIsLoading(false);
+    };
+
+    setIsLoading(true);
+    ask();
+
+    return () => {
+      isStopped = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, match?.id, refreshes]);
 
   if (!isOpen || !match) return null;
 
@@ -98,7 +114,7 @@ export const AiAnalystModal: React.FC<AiAnalystModalProps> = ({
               <p className="font-bold text-red-900 text-sm">Failed to generate insights</p>
               <p className="text-xs text-red-700 font-mono">{error}</p>
               <button
-                onClick={loadInsights}
+                onClick={refresh}
                 className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg transition-all"
               >
                 Try Again
@@ -205,13 +221,16 @@ export const AiAnalystModal: React.FC<AiAnalystModalProps> = ({
 
         {/* Footer */}
         <div className="p-4 bg-gray-50 border-t-2 border-black flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span className="text-[10px] font-mono text-gray-500">
+          <span role="status" className="text-[10px] font-mono text-gray-500">
             {author === 'gemini' && 'Written by Google Gemini'}
-            {author === 'server' && 'Made from the score and the last events. Gemini is not available right now.'}
+            {author === 'server' && 'Made from the score and the last events. '}
+            {author === 'server' && (insights?.waitingForGemini
+              ? 'Gemini is still writing. Its text comes here by itself.'
+              : 'Gemini is not available right now.')}
           </span>
           <div className="flex items-center justify-end gap-2 flex-shrink-0">
             <button
-              onClick={loadInsights}
+              onClick={refresh}
               disabled={isLoading}
               className="px-3.5 py-1.5 bg-white hover:bg-gray-100 text-black border-2 border-black rounded-lg text-xs font-bold transition-all active:translate-y-0.5 shadow-[1px_1px_0px_0px_#18181B]"
             >
